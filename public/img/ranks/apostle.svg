@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="A Apostle">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="36%" r="72%">
+      <stop offset="0" stop-color="#ff7a8c" stop-opacity=".34"/>
+      <stop offset=".58" stop-color="#1b1016"/>
+      <stop offset="1" stop-color="#05070b"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe9c8"/>
+      <stop offset=".38" stop-color="#ffb36f"/>
+      <stop offset=".72" stop-color="#ff7a8c"/>
+      <stop offset="1" stop-color="#7a2435"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd8c2" stop-opacity=".95"/>
+      <stop offset=".55" stop-color="#ff8a99" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#ff7a8c" stop-opacity=".12"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="64" cy="64" r="62" fill="#05070b"/>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)" stroke="#ff7a8c" stroke-opacity=".55" stroke-width="2"/>
+  <circle cx="64" cy="64" r="51" fill="none" stroke="#ff7a8c" stroke-opacity=".2" stroke-width="1" stroke-dasharray="2 5"/>
+  <g filter="url(#glow)">
+    <ellipse cx="64" cy="34" rx="21" ry="6" fill="none" stroke="#ffd9a8" stroke-opacity=".85" stroke-width="2.4"/>
+    <path d="M37 72c-8-9-13-18-14-29 9 3 17 9 22 17" fill="url(#wing)"/>
+    <path d="M91 72c8-9 13-18 14-29-9 3-17 9-22 17" fill="url(#wing)"/>
+    <path d="M61 40h6v20h14v6H67v27h-6V66H47v-6h14z" fill="url(#gold)" stroke="#ffe9c8" stroke-opacity=".55" stroke-width=".8"/>
+    <circle cx="64" cy="53" r="4" fill="#fff3d6" opacity=".95"/>
+    <path d="M43 79c-6-3-10-8-12-14 5 1 9 3 13 7M85 79c6-3 10-8 12-14-5 1-9 3-13 7" fill="none" stroke="#ffb3a0" stroke-opacity=".6" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M50 96h28M54 90h20" stroke="#ff7a8c" stroke-opacity=".5" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+</svg>

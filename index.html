@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#080a0e" />
     <title>Auto Flow — автошахматы</title>
-    <link rel="preload" href="/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/bounded-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/img/win.png" as="image" />
@@ -39,7 +39,7 @@
               <button class="auth-tab" data-auth-mode="register" type="button">Регистрация</button>
             </div>
             <form id="authForm" class="auth-form">
-              <div id="authAvatarGrid" class="auth-avatar-grid" aria-label="Выбор аватара"></div>
+              <div id="authRankCard" class="auth-rank-card" aria-label="Ваш ранг"></div>
               <label class="auth-field">
                 <span>Позывной</span>
                 <input id="authNameInput" maxlength="18" autocomplete="nickname" placeholder="Странник" />
@@ -58,12 +58,15 @@
         <div class="menu-scanlines" aria-hidden="true"></div>
 
         <header class="menu-hud-top">
-          <button id="menuProfileBtn" class="profile-block" type="button" aria-label="Профиль и настройки" title="Профиль и настройки">
+          <button id="menuProfileBtn" class="profile-block" type="button" aria-label="Профиль" title="Профиль">
             <span class="profile-avatar" aria-hidden="true">
-              <span id="menuAvatarGlyph" class="avatar-glyph">♞</span>
-              <span id="menuAvatarIcon" class="profile-badge" aria-hidden="true">♞</span>
+              <span id="menuAvatarGlyph" class="avatar-glyph">
+                <img class="profile-rank-avatar" src="/img/ranks/outsider.svg" alt="" draggable="false" />
+              </span>
+              <img id="menuAvatarIcon" class="profile-badge" src="/img/ranks/outsider.svg" alt="" draggable="false" />
               <span id="menuLevelValue" class="profile-level">1</span>
             </span>
+            <span id="menuPlayerName" class="profile-player-name">Странник</span>
             <span class="profile-xp" aria-hidden="true"><i id="menuXpFill"></i></span>
           </button>
           <div class="menu-brand-icon" aria-hidden="true"><span class="brand-rune"></span></div>
@@ -72,6 +75,20 @@
             <span class="wallet-item" title="Кристаллы"><span class="wallet-icon gem" aria-hidden="true"></span><b>0</b></span>
             <span class="wallet-item" title="Сезон"><span class="wallet-icon season" aria-hidden="true"></span><b>I</b></span>
           </div>
+          <button id="soundToggle" class="menu-gear sound-toggle" type="button" aria-pressed="false" aria-label="Звук включён" title="Звук включён">
+            <svg class="sound-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path class="sound-wave" d="M11 5 6.5 9H3v6h3.5L11 19z" />
+              <path class="sound-wave on" d="M15.5 8.5a4 4 0 0 1 0 7M18.5 5.5a8 8 0 0 1 0 13" />
+              <path class="sound-wave off" d="M16 9l5 6m0-6-5 6" />
+            </svg>
+            <span class="sound-toggle-text">Звук</span>
+          </button>
+          <button id="menuSettingsBtn" class="menu-gear" type="button" aria-label="Настройки игры" title="Настройки игры">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
         </header>
 
         <div class="menu-center">
@@ -138,8 +155,11 @@
               </div>
               <div class="browser-profile">
                 <span id="playAvatarGlyph" class="avatar-glyph" aria-hidden="true">♞</span>
-                <div>
-                  <b id="playNameLabel">Странник</b>
+                <div class="browser-profile-copy">
+                  <div class="browser-profile-name">
+                    <b id="playNameLabel">Странник</b>
+                    <span id="playRankBadge" class="browser-rank">F</span>
+                  </div>
                   <small id="playMapName">Jaddy Forest</small>
                 </div>
               </div>
@@ -347,6 +367,7 @@
               <div id="hudOpponent" class="opponent-line">Соперник определится в бою</div>
 
               <div class="chud-tools">
+                <button class="icon-btn chud-tool sound-toggle-compact" data-sound-toggle type="button" aria-pressed="false" aria-label="Звук включён" title="Звук включён">♫</button>
                 <button id="rulesBtn" class="icon-btn chud-tool" type="button" title="Правила" aria-label="Правила">?</button>
                 <button id="surrenderBtn" class="icon-btn chud-tool danger" type="button" title="Сдаться" aria-label="Сдаться">✕</button>
               </div>
@@ -408,10 +429,36 @@
 
           <div id="gameOver" class="modal-backdrop hidden">
             <div class="modal game-over-modal">
-              <div id="gameOverEmblem" class="game-over-emblem"></div>
-              <h2 id="gameOverTitle">Матч завершён</h2>
-              <p id="gameOverText"></p>
-              <button id="backToMenu" class="btn btn-primary" type="button">Вернуться в меню</button>
+              <header class="go-head">
+                <div id="gameOverEmblem" class="go-emblem" data-tier="iron">
+                  <span id="gameOverPlace">#1</span>
+                  <small>место</small>
+                </div>
+                <div class="go-head-copy">
+                  <span id="gameOverKicker" class="go-kicker">Матч завершён</span>
+                  <h2 id="gameOverTitle">Матч завершён</h2>
+                  <p id="gameOverText"></p>
+                </div>
+                <div id="gameOverGrade" class="go-grade" data-grade="B">
+                  <b id="gameOverGradeValue">B</b>
+                  <span>оценка</span>
+                  <i id="gameOverScore">0</i>
+                </div>
+              </header>
+              <div id="gameOverSummary" class="go-summary"></div>
+              <div id="gameOverBadges" class="go-badges"></div>
+              <div id="gameOverMvp" class="go-mvp hidden"></div>
+              <section class="go-board">
+                <div class="go-board-head">
+                  <h3>Статистика отряда</h3>
+                  <span id="gameOverUnitCount"></span>
+                </div>
+                <div id="gameOverUnits" class="go-units"></div>
+              </section>
+              <footer class="go-foot">
+                <div id="gameOverXp" class="go-xp"></div>
+                <button id="backToMenu" class="btn btn-primary" type="button">Вернуться в меню</button>
+              </footer>
             </div>
           </div>
         </div>

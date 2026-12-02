@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="D Apollo">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#7fda9c" stop-opacity=".34"/>
+      <stop offset=".58" stop-color="#0d1f16"/>
+      <stop offset="1" stop-color="#05070b"/>
+    </radialGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff8c4"/>
+      <stop offset=".45" stop-color="#b8f3c3"/>
+      <stop offset=".78" stop-color="#7fda9c"/>
+      <stop offset="1" stop-color="#2f7d4d"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="64" cy="64" r="62" fill="#05070b"/>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)" stroke="#7fda9c" stroke-opacity=".55" stroke-width="2"/>
+  <circle cx="64" cy="64" r="51" fill="none" stroke="#7fda9c" stroke-opacity=".2" stroke-width="1" stroke-dasharray="2 5"/>
+  <g filter="url(#glow)">
+    <g stroke="#b8f3c3" stroke-opacity=".8" stroke-linecap="round">
+      <path d="M64 21v10M64 97v10M21 64h10M97 64h10M33 33l7 7M88 88l7 7M95 33l-7 7M40 88l-7 7" stroke-width="2.2"/>
+      <path d="M44 28l4 9M84 28l-4 9M28 44l9 4M100 44l-9 4M28 84l9-4M100 84l-9-4M44 100l4-9M84 100l-4-9" stroke-width="1.4" stroke-opacity=".55"/>
+    </g>
+    <circle cx="64" cy="64" r="22" fill="url(#sun)" stroke="#fff8c4" stroke-opacity=".6" stroke-width="1"/>
+    <circle cx="64" cy="64" r="14" fill="none" stroke="#0d1f16" stroke-opacity=".35" stroke-width="1.4"/>
+    <path d="M64 52v24M52 64h24" stroke="#fff8c4" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M38 99c8-5 17-7 26-7s18 2 26 7" fill="none" stroke="#7fda9c" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>

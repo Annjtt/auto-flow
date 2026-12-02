@@ -23,7 +23,7 @@
   --green: #6fd6a0;
   --red: #e06f72;
   --blue: #6db8ff;
-  --display: 'Unbounded', 'Onest', system-ui, sans-serif;
+  --display: 'Bounded', 'Onest', system-ui, sans-serif;
   --body: 'Onest', 'Manrope', system-ui, sans-serif;
   --radius: 16px;
   --radius-sm: 10px;

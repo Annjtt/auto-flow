@@ -12,9 +12,11 @@ import {
   type BenchUnitView,
   type GamePhase,
   type LobbySettings,
+  type MatchStats,
   type PublicPlayer,
   type RoomView,
   type SelfView,
+  type UnitMatchStats,
   type UnitView,
 } from '../shared/types';
 import { planBotEconomy, planBotPlacement } from './bot';
@@ -48,6 +50,8 @@ export class GamePlayer {
   locked = false;
   placement: number | null = null;
   eliminatedRound = 0;
+  /** Aggregated per-unit combat stats, keyed by unit uid. */
+  matchStats = new Map<string, UnitMatchStats>();
 
   constructor(id: string, name: string, isBot: boolean) {
     this.id = id;
@@ -80,7 +84,13 @@ interface Pairing {
 export interface GameCallbacks {
   roomUpdate: () => void;
   sendBattle: (playerId: string, snapshot: BattleSnapshot) => void;
-  gameOver: (playerId: string, placement: number, totalPlayers: number, victory: boolean) => void;
+  gameOver: (
+    playerId: string,
+    placement: number,
+    totalPlayers: number,
+    victory: boolean,
+    stats: MatchStats,
+  ) => void;
   toast: (playerId: string, message: string) => void;
   isConnected: (playerId: string) => boolean;
 }
@@ -382,8 +392,9 @@ export class Game {
 
   private applyBattleResult(runtime: BattleRuntime): void {
     const a = this.players.find((p) => p.id === runtime.aId);
-    const b = runtime.bId ? this.players.find((p) => p.id === runtime.bId) : null;
+    const b = runtime.bId ? this.players.find((p) => p.id === runtime.bId) ?? null : null;
     if (!a) return;
+    this.recordBattleStats(a, b, runtime);
     const result = runtime.battle.result;
     const baseDamage = 2 + Math.floor(this.round / 5);
 
@@ -452,6 +463,68 @@ export class Game {
     }
   }
 
+  /** Merges one finished battle into each player's match-long unit totals. */
+  private recordBattleStats(a: GamePlayer, b: GamePlayer | null, runtime: BattleRuntime): void {
+    this.mergeUnitStats(a, runtime.battle.unitStats(0));
+    if (b) this.mergeUnitStats(b, runtime.battle.unitStats(1));
+  }
+
+  private mergeUnitStats(player: GamePlayer, stats: UnitMatchStats[]): void {
+    for (const stat of stats) {
+      const existing = player.matchStats.get(stat.uid);
+      if (!existing) {
+        player.matchStats.set(stat.uid, { ...stat });
+        continue;
+      }
+      existing.defId = stat.defId;
+      existing.star = stat.star;
+      existing.damageDealt += stat.damageDealt;
+      existing.damageTaken += stat.damageTaken;
+      existing.healingDone += stat.healingDone;
+      existing.kills += stat.kills;
+      existing.casts += stat.casts;
+      existing.rounds += stat.rounds;
+      existing.survived = stat.survived;
+    }
+  }
+
+  private buildMatchStats(player: GamePlayer): MatchStats {
+    // Merge copies of the same creature and star level so the recap reads as
+    // one row per unit type instead of one row per ever-owned instance.
+    const grouped = new Map<string, UnitMatchStats>();
+    for (const stat of player.matchStats.values()) {
+      const key = `${stat.defId}:${stat.star}`;
+      const existing = grouped.get(key);
+      if (!existing) {
+        grouped.set(key, { ...stat, uid: key });
+        continue;
+      }
+      existing.damageDealt += stat.damageDealt;
+      existing.damageTaken += stat.damageTaken;
+      existing.healingDone += stat.healingDone;
+      existing.kills += stat.kills;
+      existing.casts += stat.casts;
+      existing.rounds += stat.rounds;
+      existing.survived = existing.survived || stat.survived;
+    }
+    const units = [...grouped.values()].sort(
+      (a, b) => b.damageDealt - a.damageDealt || b.healingDone - a.healingDone,
+    );
+    const totalDamage = units.reduce((sum, unit) => sum + unit.damageDealt, 0);
+    const totalDamageTaken = units.reduce((sum, unit) => sum + unit.damageTaken, 0);
+    const totalHealing = units.reduce((sum, unit) => sum + unit.healingDone, 0);
+    const totalKills = units.reduce((sum, unit) => sum + unit.kills, 0);
+    return {
+      rounds: Math.max(1, player.alive ? this.round : player.eliminatedRound || this.round),
+      totalDamage,
+      totalDamageTaken,
+      totalHealing,
+      totalKills,
+      units,
+      mvpUid: units[0]?.uid ?? null,
+    };
+  }
+
   private advanceRound(): void {
     const alive = this.players.filter((p) => p.alive);
     if (alive.length <= 1 || this.round >= this.settings.maxRounds) {
@@ -494,7 +567,13 @@ export class Game {
     this.callbacks.roomUpdate();
     for (const player of this.players) {
       if (!player.isBot) {
-        this.callbacks.gameOver(player.id, player.placement ?? this.players.length, this.players.length, player.placement === 1);
+        this.callbacks.gameOver(
+          player.id,
+          player.placement ?? this.players.length,
+          this.players.length,
+          player.placement === 1,
+          this.buildMatchStats(player),
+        );
       }
     }
   }
@@ -884,6 +963,7 @@ export class Game {
         lastDamage: self.lastDamage,
         lastDamageDealt: self.lastDamageDealt,
         lastGoldEarned: self.lastGoldEarned,
+        matchStats: this.phase === 'finished' ? this.buildMatchStats(self) : null,
       };
     }
 

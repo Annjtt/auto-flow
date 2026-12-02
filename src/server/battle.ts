@@ -12,6 +12,7 @@ import {
   type BattleEffectView,
   type BattleSnapshot,
   type BattleUnitView,
+  type UnitMatchStats,
   type UnitView,
 } from '../shared/types';
 
@@ -88,6 +89,12 @@ interface SimUnit {
   jumpFromY: number;
   /** Remaining pause before the opening assassin leap. */
   jumpDelay: number;
+  /** Combat statistics accumulated during this battle. */
+  damageDealt: number;
+  damageTaken: number;
+  healingDone: number;
+  kills: number;
+  casts: number;
 }
 
 interface RawEffect extends BattleEffectView {
@@ -212,6 +219,11 @@ export class Battle {
       jumpFromX: x,
       jumpFromY: y,
       jumpDelay: 0,
+      damageDealt: 0,
+      damageTaken: 0,
+      healingDone: 0,
+      kills: 0,
+      casts: 0,
     };
   }
 
@@ -270,7 +282,7 @@ export class Battle {
     if (unit.regenTimer < REGEN_TICK) return;
     const amount = unit.maxHp * unit.regen * unit.regenTimer;
     unit.regenTimer = 0;
-    this.heal(unit, amount);
+    this.heal(unit, amount, unit);
   }
 
   private nearestEnemy(unit: SimUnit): SimUnit | null {
@@ -460,7 +472,7 @@ export class Battle {
     this.dealDamage(attacker, target, damage, false, critical);
     attacker.mana = Math.min(attacker.maxMana, attacker.mana + 10);
     if (attacker.lifesteal > 0) {
-      this.heal(attacker, damage * attacker.lifesteal);
+      this.heal(attacker, damage * attacker.lifesteal, attacker);
     }
   }
 
@@ -474,20 +486,28 @@ export class Battle {
     if (!target.alive) return 0;
     const effectKind: BattleEffectView['kind'] = critical ? 'crit' : 'hit';
     let remaining = ability ? amount * magicMultiplier(target.magicResist) : amount;
+    let absorbed = 0;
     if (target.shield > 0) {
-      const absorbed = Math.min(target.shield, remaining);
+      absorbed = Math.min(target.shield, remaining);
       target.shield -= absorbed;
       remaining -= absorbed;
       if (absorbed > 0) this.addEffect('shield', target.x, target.y, target.team, Math.round(absorbed));
     }
     if (remaining <= 0) {
+      source.damageDealt += absorbed;
+      target.damageTaken += absorbed;
       this.addEffect(effectKind, target.x, target.y, source.team, 0, source.x, source.y, {
         sourceUid: source.uid,
         sourceDef: source.defId,
       });
       return 0;
     }
+    const hpBefore = target.hp;
     target.hp -= remaining;
+    // Overkill is not credited: only the health (and shields) actually removed count.
+    const hpLost = Math.max(0, Math.min(hpBefore, remaining));
+    source.damageDealt += absorbed + hpLost;
+    target.damageTaken += absorbed + hpLost;
     if (!ability) {
       target.mana = Math.min(target.maxMana, target.mana + Math.min(18, remaining * 0.06));
     } else {
@@ -501,16 +521,18 @@ export class Battle {
     if (target.hp <= 0) {
       target.hp = 0;
       target.alive = false;
+      source.kills += 1;
       this.addEffect('death', target.x, target.y, target.team);
     }
     return remaining;
   }
 
-  private heal(target: SimUnit, amount: number): void {
+  private heal(target: SimUnit, amount: number, source?: SimUnit): void {
     if (!target.alive || amount <= 0) return;
     const before = target.hp;
     target.hp = Math.min(target.maxHp, target.hp + amount);
     const healed = target.hp - before;
+    if (source) source.healingDone += healed;
     if (healed > 1) this.addEffect('heal', target.x, target.y, target.team, Math.round(healed));
   }
 
@@ -522,6 +544,7 @@ export class Battle {
     const target = this.targetFor(unit);
     if (!target) return;
     unit.mana = 0;
+    unit.casts += 1;
     this.addEffect('cast', unit.x, unit.y, unit.team, undefined, undefined, undefined, {
       sourceUid: unit.uid,
       sourceDef: unit.defId,
@@ -548,7 +571,7 @@ export class Battle {
       case 'heal': {
         const healAmount = power;
         const recipients = this.healRecipients(unit, ability);
-        for (const ally of recipients) this.heal(ally, healAmount);
+        for (const ally of recipients) this.heal(ally, healAmount, unit);
         break;
       }
       case 'shield': {
@@ -580,7 +603,7 @@ export class Battle {
       }
       case 'drain': {
         const dealt = this.dealDamage(unit, target, power, true);
-        this.heal(unit, dealt);
+        this.heal(unit, dealt, unit);
         break;
       }
     }
@@ -693,6 +716,24 @@ export class Battle {
 
   survivors(team: 0 | 1): SimUnit[] {
     return this.units.filter((u) => u.alive && u.team === team);
+  }
+
+  /** Per-unit combat contribution for one side, ready to be merged into match totals. */
+  unitStats(team: 0 | 1): UnitMatchStats[] {
+    return this.units
+      .filter((u) => u.team === team)
+      .map((u) => ({
+        uid: u.uid,
+        defId: u.defId,
+        star: u.star,
+        damageDealt: Math.round(u.damageDealt),
+        damageTaken: Math.round(u.damageTaken),
+        healingDone: Math.round(u.healingDone),
+        kills: u.kills,
+        casts: u.casts,
+        rounds: 1,
+        survived: u.alive,
+      }));
   }
 
   snapshot(perspective: 0 | 1, opponentName: string): BattleSnapshot {

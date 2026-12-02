@@ -107,9 +107,36 @@ const PROJECTILE_STYLES: Record<string, string> = {
   imp: 'flame',
   pit_fiend: 'flame',
   scout: 'arrow',
-  arcanist: 'orb',
+  arcanist: 'arcane',
   starweaver: 'star',
-  necromancer: 'orb',
+  necromancer: 'shadow',
+};
+
+const ABILITY_SHAKE: Record<string, [strength: number, duration: number]> = {
+  squire: [0.05, 0.22],
+  lightfoot: [0.04, 0.2],
+  arcanist: [0.09, 0.35],
+  paladin: [0.06, 0.4],
+  ghoul: [0.05, 0.3],
+  crypt_archer: [0.03, 0.2],
+  necromancer: [0.06, 0.35],
+  bone_dragon: [0.17, 0.45],
+  scrapbot: [0.04, 0.3],
+  steamgunner: [0.04, 0.2],
+  sparkmage: [0.08, 0.3],
+  siege_colossus: [0.2, 0.5],
+  direwolf: [0.05, 0.25],
+  boar_rider: [0.09, 0.3],
+  owl_sage: [0.04, 0.3],
+  elder_bear: [0.14, 0.45],
+  imp: [0.07, 0.3],
+  hellhound: [0.1, 0.35],
+  doomguard: [0.13, 0.38],
+  pit_fiend: [0.24, 0.55],
+  scout: [0.04, 0.2],
+  blade_dancer: [0.08, 0.32],
+  starweaver: [0.1, 0.4],
+  ancient_warden: [0.06, 0.4],
 };
 
 const METER_WIDTH = 0.62;
@@ -174,6 +201,7 @@ interface UnitVisual {
   animation: TuningAnimation;
   attackTimer: number;
   castTimer: number;
+  hitTimer: number;
   idleSeed: number;
   hpTarget: number;
   hpDisplay: number;
@@ -201,7 +229,7 @@ interface CastFx {
   material: StandardMaterial;
   born: number;
   ttl: number;
-  kind: 'aura' | 'ring' | 'beam' | 'projectile' | 'icon' | 'lightning' | 'spark' | 'dome' | 'slash' | 'pillar' | 'rune';
+  kind: 'aura' | 'ring' | 'beam' | 'projectile' | 'icon' | 'lightning' | 'spark' | 'dome' | 'slash' | 'pillar' | 'rune' | 'scorch' | 'orbit';
   from?: Vector3;
   to?: Vector3;
   base?: Vector3;
@@ -248,6 +276,11 @@ export class ArenaScene {
   private dragging = false;
   private draggedUid: string | null = null;
   private time = 0;
+  private shakeTime = 0;
+  private shakeDuration = 0;
+  private shakeStrength = 0;
+  private cameraBaseTarget: Vector3 | null = null;
+  private cameraShakeEnabled = true;
   private materials = new Map<string, StandardMaterial>();
   private glowLayer: GlowLayer | null = null;
   private hemi: HemisphericLight | null = null;
@@ -815,7 +848,11 @@ export class ArenaScene {
       }
       visual.selection.setEnabled(false);
       visual.root.setEnabled(unit.alive);
-      visual.hpTarget = Math.max(0, Math.min(1, unit.hp / unit.maxHp));
+      const nextHp = Math.max(0, Math.min(1, unit.hp / unit.maxHp));
+      if (unit.alive && nextHp < visual.hpTarget - 0.0005) {
+        visual.hitTimer = Math.max(visual.hitTimer, 0.2);
+      }
+      visual.hpTarget = nextHp;
       visual.manaTarget = unit.maxMana > 0 ? Math.max(0, Math.min(1, unit.mana / unit.maxMana)) : 0;
       if (fresh) {
         visual.hpDisplay = visual.hpTarget;
@@ -1020,6 +1057,7 @@ export class ArenaScene {
       animation,
       attackTimer: 0,
       castTimer: 0,
+      hitTimer: 0,
       idleSeed: Math.random() * Math.PI * 2,
       hpTarget: 1,
       hpDisplay: 1,
@@ -1194,6 +1232,16 @@ export class ArenaScene {
     mesh.material = mat;
     mesh.isPickable = false;
     this.effects.push({ mesh, material: mat, born: performance.now(), ttl: ttl * 1000, mode: 'burst' });
+    const at = new Vector3(x - 3.5, 0, y - 3.5);
+    if (kind === 'crit') {
+      this.spawnSparks(at, '#ffd27a', 12, 2.2, 0.45, { up: 1.6, gravity: -5, size: 0.08 });
+      this.spawnRing(at, '#ffb347', 1.0, 0.35);
+    } else if (kind === 'death') {
+      this.spawnSparks(at, '#d8b0ff', 14, 1.8, 0.8, { up: 1.8, gravity: -2.5, size: 0.09 });
+      this.spawnRing(at, '#c28be6', 1.4, 0.5);
+    } else if (kind === 'jump') {
+      this.spawnRing(at, '#c9a2ff', 1.1, 0.4);
+    }
   }
 
   private spawnTracer(x: number, y: number, sx: number, sy: number, team: number, id: string): void {
@@ -1245,6 +1293,8 @@ export class ArenaScene {
     }
     const iconHeight = visual ? Math.max(1.5, visual.model.height * visual.model.gradeScale + 0.18) : 1.55;
     const primary = targets[0];
+    const shake = ABILITY_SHAKE[def.id];
+    if (shake) this.shakeCamera(shake[0], shake[1]);
 
     // Every cast starts with a small glow on the caster. The per-unit recipes
     // below add the actual spell signature on top of it.
@@ -1265,34 +1315,37 @@ export class ArenaScene {
       case 'lightfoot': {
         if (!primary) break;
         this.spawnProjectile(caster, primary, color, 'dagger', 0.35);
-        this.spawnSlash(primary, color, 0.95, -0.55, 0.32);
-        this.spawnSlash(primary, '#ffffff', 0.7, 1.1, 0.26, 70);
-        this.spawnRing(primary, color, 1.0, 0.3);
-        this.spawnSparks(primary, '#d8ffd0', 8, 1.2, 0.4, { up: 0.8, gravity: -3 });
+        this.spawnSlash(primary, color, 0.95, -0.55, 0.32, 350);
+        this.spawnSlash(primary, '#ffffff', 0.7, 1.1, 0.26, 420);
+        this.spawnRing(primary, color, 1.0, 0.3, 350);
+        this.spawnSparks(primary, '#d8ffd0', 8, 1.2, 0.4, { up: 0.8, gravity: -3, delay: 350 });
         break;
       }
       case 'arcanist': {
         const radius = def.ability.radius ?? 2;
         this.spawnRune(caster, color, 1.7, 0.65);
+        this.spawnOrbitMotes(caster, color, 5, 0.75, 1.05, 0.85);
         if (primary) {
-          this.spawnProjectile(caster, primary, color, 'orb', 0.45);
-          this.spawnDome(primary, color, radius * 2, 0.6);
-          this.spawnRing(primary, color, radius * 2, 0.55);
+          this.spawnScorch(primary, color, radius * 2, 0.9, 400);
+          this.spawnProjectile(caster, primary, color, 'arcane', 0.4);
+          this.spawnDome(primary, color, radius * 2, 0.6, 400);
+          this.spawnRing(primary, color, radius * 2, 0.55, 400);
         }
         for (const target of targets) {
-          this.spawnRing(target, color, 1.1, 0.45, 60);
-          this.spawnIcon(target, 'star', color, 0.7, 1.45, 60);
-          this.spawnSparks(target, '#d9c4ff', 8, 1.4, 0.5, { up: 1.6, gravity: -3, delay: 60 });
+          this.spawnRing(target, color, 1.1, 0.45, 400);
+          this.spawnIcon(target, 'star', color, 0.7, 1.45, 400);
+          this.spawnSparks(target, '#d9c4ff', 8, 1.4, 0.5, { up: 1.6, gravity: -3, delay: 400 });
         }
         break;
       }
       case 'paladin': {
         this.spawnRing(caster, '#ffe28a', 2.4, 0.8);
         this.spawnRune(caster, '#ffe28a', 1.9, 0.8);
-        this.spawnIcon(caster, 'swords', color, 1.1, iconHeight + 0.12);
+        this.spawnOrbitMotes(caster, '#ffe28a', 4, 0.8, 1.15, 0.9);
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
           this.spawnDome(target, '#ffe28a', 1.5, 0.7, i * 40);
+          this.spawnScorch(target, '#ffe28a', 1.4, 0.85, i * 40);
           this.spawnIcon(target, 'shield', color, 0.85, 1.48, i * 40);
           this.spawnPillar(target, '#ffe28a', 1.5, 0.5, 0.55, i * 40);
           this.spawnBeam(caster, target, '#ffe28a', 0.05, 0.35, i * 40);
@@ -1302,8 +1355,10 @@ export class ArenaScene {
       }
       case 'ghoul': {
         this.spawnRing(caster, '#ff5a6a', 1.8, 0.5);
+        this.spawnOrbitMotes(caster, '#ff5a6a', 4, 0.65, 0.95, 0.7);
         for (const target of targets) {
           this.spawnAura(target, '#ff5a6a', 0.7);
+          this.spawnScorch(target, '#ff3a4a', 1.2, 0.7);
           this.spawnIcon(target, 'claw', color, 0.75, 1.45);
           this.spawnPillar(target, '#ff3a4a', 0.9, 0.4, 0.5);
           this.spawnSparks(target, '#ff5a6a', 10, 1.1, 0.6, { up: 1.7, gravity: -2.5 });
@@ -1313,22 +1368,24 @@ export class ArenaScene {
       case 'crypt_archer': {
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
+          const impact = i * 60 + 500;
           this.spawnProjectile(caster, target, color, 'arrow', 0.5, { delay: i * 60 });
-          this.spawnRing(target, color, 0.95, 0.35, i * 60);
-          this.spawnIcon(target, 'arrow', color, 0.7, 1.45, i * 60);
-          this.spawnSparks(target, '#e8ffd8', 6, 1.0, 0.4, { up: 0.8, gravity: -4, delay: i * 60 });
+          this.spawnRing(target, color, 0.95, 0.35, impact);
+          this.spawnIcon(target, 'arrow', color, 0.7, 1.45, impact);
+          this.spawnSparks(target, '#e8ffd8', 6, 1.0, 0.4, { up: 0.8, gravity: -4, delay: impact });
         }
         break;
       }
       case 'necromancer': {
         this.spawnRune(caster, '#8a3cff', 1.6, 0.7);
+        this.spawnOrbitMotes(caster, '#b06cff', 4, 0.65, 1.0, 0.9);
         if (primary) {
           this.spawnBeam(primary, caster, '#8a3cff', 0.14, 0.7);
           this.spawnDome(primary, '#6a2ab0', 1.4, 0.6);
           this.spawnIcon(primary, 'skull', color, 0.85, 1.5);
           this.spawnRing(primary, '#8a3cff', 1.2, 0.5);
           for (let i = 0; i < 4; i++) {
-            this.spawnProjectile(primary, caster, '#b06cff', 'orb', 0.4, { delay: 40 + i * 70, startY: 0.75 });
+            this.spawnProjectile(primary, caster, '#b06cff', 'shadow', 0.4, { delay: 40 + i * 70, startY: 0.75 });
           }
           this.spawnSparks(primary, '#b06cff', 10, 1.1, 0.6, { up: 1.2, gravity: -1.5 });
         }
@@ -1336,7 +1393,9 @@ export class ArenaScene {
       }
       case 'bone_dragon': {
         this.spawnRune(caster, '#bff5ff', 2.0, 0.7);
+        this.spawnOrbitMotes(caster, '#dff8ff', 6, 0.8, 1.1, 0.85);
         for (const target of targets) {
+          this.spawnScorch(target, '#bff5ff', 1.8, 0.8);
           this.spawnBeam(caster, target, '#bff5ff', 0.16, 0.5);
           this.spawnDome(target, '#dff8ff', 1.6, 0.55);
           this.spawnIcon(target, 'snow', color, 0.8, 1.5);
@@ -1347,9 +1406,9 @@ export class ArenaScene {
       }
       case 'scrapbot': {
         this.spawnRune(caster, color, 1.4, 0.7);
+        this.spawnOrbitMotes(caster, '#ffe8a0', 4, 0.6, 0.95, 0.7);
         this.spawnDome(caster, color, 1.3, 0.7);
         this.spawnPillar(caster, color, 1.2, 0.4, 0.6);
-        this.spawnIcon(caster, 'gear', color, 0.85, iconHeight + 0.1);
         this.spawnSparks(caster, '#ffe8a0', 14, 1.3, 0.65, { up: 1.9, gravity: -2.5 });
         break;
       }
@@ -1357,15 +1416,17 @@ export class ArenaScene {
         this.spawnSparks(caster, '#ffcf80', 6, 0.8, 0.25, { up: 0.7, gravity: -1.5 });
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
+          const impact = i * 70 + 450;
           this.spawnProjectile(caster, target, color, 'bullet', 0.45, { delay: i * 70 });
-          this.spawnRing(target, color, 0.85, 0.3, i * 70);
-          this.spawnIcon(target, 'bullet', color, 0.7, 1.45, i * 70);
-          this.spawnSparks(target, '#ffcf80', 5, 0.9, 0.35, { up: 0.8, gravity: -3, delay: i * 70 });
+          this.spawnRing(target, color, 0.85, 0.3, impact);
+          this.spawnIcon(target, 'bullet', color, 0.7, 1.45, impact);
+          this.spawnSparks(target, '#ffcf80', 5, 0.9, 0.35, { up: 0.8, gravity: -3, delay: impact });
         }
         break;
       }
       case 'sparkmage': {
         this.spawnRune(caster, color, 1.5, 0.6);
+        this.spawnOrbitMotes(caster, color, 4, 0.6, 1.0, 0.7);
         let previous = caster;
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
@@ -1373,6 +1434,7 @@ export class ArenaScene {
           this.spawnLightning(previous, target, color, 0.075, 0.45, delay);
           this.spawnLightning(previous, target, '#ffffff', 0.03, 0.35, delay + 20);
           this.spawnRing(target, color, 1.05, 0.4, delay);
+          this.spawnScorch(target, color, 1.1, 0.5, delay);
           this.spawnIcon(target, 'bolt', color, 0.72, 1.45, delay);
           this.spawnSparks(target, '#bff8ff', 8, 1.5, 0.4, { up: 1.2, gravity: -4, delay });
           previous = target;
@@ -1383,12 +1445,14 @@ export class ArenaScene {
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
           const delay = i * 90;
+          const impact = delay + 600;
           this.spawnProjectile(caster, target, '#ff8a5a', 'rocket', 0.6, { delay });
-          this.spawnDome(target, '#ff8a5a', 2.0, 0.6, delay + 200);
-          this.spawnRing(target, '#ff8a5a', 2.0, 0.55, delay + 200);
-          this.spawnSparks(target, '#ffb066', 12, 1.8, 0.6, { up: 2.0, gravity: -5, delay: delay + 200 });
+          this.spawnDome(target, '#ff8a5a', 2.0, 0.6, impact);
+          this.spawnScorch(target, '#ff8a5a', 1.9, 0.9, impact);
+          this.spawnRing(target, '#ff8a5a', 2.0, 0.55, impact);
+          this.spawnSparks(target, '#ffb066', 12, 1.8, 0.6, { up: 2.0, gravity: -5, delay: impact });
         }
-        if (primary) this.spawnRing(primary, '#ff8a5a', (def.ability.radius ?? 2.5) * 2, 0.65);
+        if (primary) this.spawnRing(primary, '#ff8a5a', (def.ability.radius ?? 2.5) * 2, 0.65, 600);
         break;
       }
       case 'direwolf': {
@@ -1415,9 +1479,11 @@ export class ArenaScene {
       case 'owl_sage': {
         this.spawnRing(caster, color, 2.0, 0.7);
         this.spawnRune(caster, color, 1.8, 0.7);
+        this.spawnOrbitMotes(caster, '#d8ffe0', 5, 0.75, 1.0, 0.8);
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
           this.spawnDome(target, color, 1.35, 0.65, i * 30);
+          this.spawnScorch(target, color, 1.3, 0.8, i * 30);
           this.spawnAura(target, color, 0.75, i * 30);
           this.spawnIcon(target, 'feather', color, 0.72, 1.5, i * 30);
           this.spawnSparks(target, '#d8ffe0', 7, 0.9, 0.8, { up: 1.8, gravity: -1.2, delay: i * 30 });
@@ -1428,7 +1494,8 @@ export class ArenaScene {
         this.spawnRing(caster, color, 2.7, 0.75);
         this.spawnRing(caster, '#ffd9a0', 1.9, 0.55, 60);
         this.spawnDome(caster, color, 2.4, 0.65);
-        this.spawnIcon(caster, 'paw', color, 1.0, iconHeight + 0.1);
+        this.spawnScorch(caster, color, 2.2, 0.8);
+        this.spawnOrbitMotes(caster, '#ffd9a0', 4, 0.85, 1.0, 0.7);
         this.spawnSparks(caster, '#e8c090', 14, 2.0, 0.65, { up: 1.5, gravity: -2 });
         for (const target of targets) {
           this.spawnAura(target, color, 0.7, 80);
@@ -1438,27 +1505,34 @@ export class ArenaScene {
       }
       case 'imp': {
         this.spawnSparks(caster, '#ff9a4a', 6, 0.8, 0.3, { up: 0.8, gravity: -1 });
+        this.spawnOrbitMotes(caster, '#ff9a4a', 3, 0.55, 0.9, 0.6);
         if (!primary) break;
         this.spawnProjectile(caster, primary, color, 'flame', 0.5);
-        this.spawnDome(primary, '#ff7a3a', 1.4, 0.5, 120);
-        this.spawnRing(primary, color, 1.2, 0.45, 120);
-        this.spawnPillar(primary, '#ff5a2a', 1.0, 0.45, 0.45, 120);
-        this.spawnSparks(primary, '#ffb066', 12, 1.5, 0.55, { up: 1.8, gravity: -4, delay: 120 });
+        this.spawnDome(primary, '#ff7a3a', 1.4, 0.5, 500);
+        this.spawnScorch(primary, '#ff5a2a', 1.3, 0.9, 500);
+        this.spawnRing(primary, color, 1.2, 0.45, 500);
+        this.spawnPillar(primary, '#ff5a2a', 1.0, 0.45, 0.45, 500);
+        this.spawnSparks(primary, '#ffb066', 12, 1.5, 0.55, { up: 1.8, gravity: -4, delay: 500 });
         break;
       }
       case 'hellhound': {
+        this.spawnOrbitMotes(caster, '#ff6a2a', 4, 0.65, 0.9, 0.65);
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
           const delay = i * 45;
+          const impact = delay + 500;
           this.spawnProjectile(caster, target, color, 'flame', 0.5, { delay });
-          this.spawnRing(target, color, 1.4, 0.45, delay + 100);
-          this.spawnDome(target, '#ff6a2a', 1.3, 0.5, delay + 100);
-          this.spawnSparks(target, '#ffb066', 8, 1.4, 0.5, { up: 1.6, gravity: -4, delay: delay + 100 });
+          this.spawnRing(target, color, 1.4, 0.45, impact);
+          this.spawnDome(target, '#ff6a2a', 1.3, 0.5, impact);
+          this.spawnScorch(target, '#ff5a2a', 1.25, 0.8, impact);
+          this.spawnSparks(target, '#ffb066', 8, 1.4, 0.5, { up: 1.6, gravity: -4, delay: impact });
         }
         break;
       }
       case 'doomguard': {
         this.spawnRing(caster, color, 2.2, 0.6);
+        this.spawnScorch(caster, '#ff5a3a', 2.0, 0.8);
+        this.spawnOrbitMotes(caster, '#ff8a5a', 4, 0.7, 1.0, 0.8);
         this.spawnSlash(caster, color, 1.5, -0.9, 0.4);
         this.spawnSlash(caster, '#ffb08a', 1.2, 1.4, 0.4, 70);
         this.spawnPillar(caster, '#ff5a3a', 1.1, 0.5, 0.5);
@@ -1471,15 +1545,17 @@ export class ArenaScene {
       }
       case 'pit_fiend': {
         this.spawnRune(caster, '#ff5a3a', 2.2, 0.8);
+        this.spawnOrbitMotes(caster, '#ff7a4a', 6, 0.8, 0.95, 0.9);
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
-          const impact = 250 + i * 60;
+          const impact = 590 + i * 60;
           this.spawnProjectile(new Vector3(target.x, 0, target.z), target, '#ff7a4a', 'flame', 0.5, {
             startY: 4.2,
             arc: 0,
             delay: 90 + i * 60,
           });
           this.spawnDome(target, '#ff5a3a', 2.2, 0.65, impact);
+          this.spawnScorch(target, '#ff3a2a', 2.1, 0.9, impact);
           this.spawnRing(target, '#ff5a3a', 2.4, 0.6, impact);
           this.spawnPillar(target, '#ff3a2a', 1.6, 0.6, 0.6, impact);
           this.spawnSparks(target, '#ffb066', 14, 2.0, 0.7, { up: 2.4, gravity: -6, delay: impact });
@@ -1490,13 +1566,15 @@ export class ArenaScene {
         if (!primary) break;
         this.spawnBeam(caster, primary, color, 0.05, 0.25);
         this.spawnProjectile(caster, primary, color, 'arrow', 0.4);
-        this.spawnSlash(primary, color, 0.7, Math.atan2(primary.x - caster.x, primary.z - caster.z), 0.3);
-        this.spawnRing(primary, color, 1.0, 0.35);
-        this.spawnSparks(primary, '#e0ffc0', 8, 1.2, 0.4, { up: 0.9, gravity: -4 });
+        this.spawnSlash(primary, color, 0.7, Math.atan2(primary.x - caster.x, primary.z - caster.z), 0.3, 400);
+        this.spawnRing(primary, color, 1.0, 0.35, 400);
+        this.spawnSparks(primary, '#e0ffc0', 8, 1.2, 0.4, { up: 0.9, gravity: -4, delay: 400 });
         break;
       }
       case 'blade_dancer': {
         this.spawnRing(caster, color, 2.2, 0.7);
+        this.spawnScorch(caster, color, 2.0, 0.8);
+        this.spawnOrbitMotes(caster, color, 3, 0.8, 0.95, 0.65);
         this.spawnSlash(caster, color, 1.4, 0, 0.5);
         this.spawnSlash(caster, '#ffffff', 1.2, 2.1, 0.45, 70);
         this.spawnSlash(caster, color, 1.0, 4.2, 0.4, 140);
@@ -1509,6 +1587,7 @@ export class ArenaScene {
       }
       case 'starweaver': {
         this.spawnRune(caster, color, 1.7, 0.7);
+        this.spawnOrbitMotes(caster, color, 5, 0.7, 1.1, 0.9);
         const enemy = targets.length > 1 ? targets[targets.length - 1] : undefined;
         if (enemy) {
           this.spawnBeam(caster, enemy, '#e8d68a', 0.09, 0.5);
@@ -1517,15 +1596,15 @@ export class ArenaScene {
             arc: 0,
             delay: 80,
           });
-          this.spawnDome(enemy, color, 1.5, 0.6, 200);
-          this.spawnRing(enemy, color, 1.4, 0.5, 200);
-          this.spawnIcon(enemy, 'star', color, 0.85, 1.5, 200);
-          this.spawnSparks(enemy, '#f0e4ff', 10, 1.5, 0.6, { up: 1.8, gravity: -3, delay: 200 });
+          this.spawnDome(enemy, color, 1.5, 0.6, 580);
+          this.spawnScorch(enemy, color, 1.4, 0.8, 580);
+          this.spawnRing(enemy, color, 1.4, 0.5, 580);
+          this.spawnIcon(enemy, 'star', color, 0.85, 1.5, 580);
+          this.spawnSparks(enemy, '#f0e4ff', 10, 1.5, 0.6, { up: 1.8, gravity: -3, delay: 580 });
         }
         const self = targets[0];
         if (self) {
           this.spawnDome(self, color, 1.5, 0.7);
-          this.spawnIcon(self, 'star', color, 0.75, 1.5);
           this.spawnSparks(self, '#e8d68a', 8, 1.0, 0.7, { up: 1.4, gravity: -2 });
         }
         break;
@@ -1533,9 +1612,11 @@ export class ArenaScene {
       case 'ancient_warden': {
         this.spawnRing(caster, color, 2.1, 0.7);
         this.spawnRune(caster, color, 1.8, 0.7);
+        this.spawnOrbitMotes(caster, '#d8ffc0', 4, 0.75, 1.0, 0.8);
         for (let i = 0; i < targets.length; i++) {
           const target = targets[i];
           this.spawnDome(target, color, 1.45, 0.7, i * 40);
+          this.spawnScorch(target, color, 1.35, 0.8, i * 40);
           this.spawnIcon(target, 'shield', color, 0.82, 1.5, i * 40);
           this.spawnPillar(target, '#8fdc78', 1.0, 0.5, 0.5, i * 40);
           this.spawnSparks(target, '#d8ffc0', 8, 1.0, 0.7, { up: 1.5, gravity: -2, delay: i * 40 });
@@ -1823,6 +1904,56 @@ export class ArenaScene {
         seg.position.set(i % 2 === 0 ? 0.04 : -0.04, 0, -i * 0.13);
         seg.rotation.z = i % 2 === 0 ? 0.4 : -0.4;
         part(seg);
+      }
+    } else if (style === 'shadow') {
+      const core = MeshBuilder.CreateSphere(`fx-proj-${this.fxSeq++}`, { diameter: 0.16, segments: 7 }, this.scene);
+      part(core);
+      for (let i = 0; i < 4; i++) {
+        const angle = (i / 4) * Math.PI * 2;
+        const spike = MeshBuilder.CreateCylinder(
+          `fx-proj-${this.fxSeq++}`,
+          { diameterTop: 0, diameterBottom: 0.07, height: 0.26, tessellation: 4 },
+          this.scene,
+        );
+        spike.rotation.z = angle;
+        spike.position.set(Math.cos(angle) * 0.1, Math.sin(angle) * 0.1, 0);
+        part(spike);
+      }
+    } else if (style === 'arcane') {
+      const core = MeshBuilder.CreateSphere(`fx-proj-${this.fxSeq++}`, { diameter: 0.16, segments: 8 }, this.scene);
+      part(core);
+      for (let i = 0; i < 2; i++) {
+        const ring = MeshBuilder.CreateTorus(
+          `fx-proj-${this.fxSeq++}`,
+          { diameter: 0.32, thickness: 0.016, tessellation: 22 },
+          this.scene,
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.rotation.z = i * (Math.PI / 2);
+        ring.position.z = i * 0.03;
+        part(ring);
+      }
+      const rune = MeshBuilder.CreateBox(`fx-proj-${this.fxSeq++}`, { width: 0.05, height: 0.2, depth: 0.03 }, this.scene);
+      rune.position.z = 0.03;
+      part(rune);
+    } else if (style === 'ice') {
+      const shard = MeshBuilder.CreateCylinder(
+        `fx-proj-${this.fxSeq++}`,
+        { diameterTop: 0, diameterBottom: 0.14, height: 0.38, tessellation: 5 },
+        this.scene,
+      );
+      shard.rotation.x = Math.PI / 2;
+      part(shard);
+      for (const sx of [-1, 1]) {
+        const splinter = MeshBuilder.CreateCylinder(
+          `fx-proj-${this.fxSeq++}`,
+          { diameterTop: 0, diameterBottom: 0.07, height: 0.22, tessellation: 4 },
+          this.scene,
+        );
+        splinter.rotation.x = Math.PI / 2;
+        splinter.rotation.z = sx * 0.35;
+        splinter.position.set(sx * 0.08, 0, -0.1);
+        part(splinter);
       }
     } else {
       const orb = MeshBuilder.CreateSphere(`fx-proj-${this.fxSeq++}`, { diameter: 0.18, segments: 8 }, this.scene);
@@ -2259,6 +2390,61 @@ export class ArenaScene {
     });
   }
 
+  private spawnScorch(at: Vector3, color: string, diameter: number, ttl: number, delay = 0): void {
+    const material = this.fxMaterial(color, 0.35);
+    const node = new TransformNode(`fx-scorch-${this.fxSeq++}`, this.scene);
+    node.position.set(at.x, 0.035, at.z);
+    node.scaling.setAll(0.25);
+    const disc = MeshBuilder.CreateDisc(`fx-scorch-mesh-${this.fxSeq++}`, { radius: 0.5, tessellation: 28 }, this.scene);
+    disc.rotation.x = Math.PI / 2;
+    disc.parent = node;
+    disc.material = material;
+    disc.isPickable = false;
+    this.castFx.push({
+      node,
+      material,
+      born: performance.now(),
+      ttl: ttl * 1000,
+      kind: 'scorch',
+      startScale: 0.25,
+      endScale: Math.max(0.4, diameter),
+      alpha: 0.35,
+      delay,
+    });
+  }
+
+  private spawnOrbitMotes(
+    at: Vector3,
+    color: string,
+    count: number,
+    radius: number,
+    height: number,
+    ttl: number,
+    delay = 0,
+  ): void {
+    const material = this.fxMaterial(color, 0.9);
+    const node = new TransformNode(`fx-orbit-${this.fxSeq++}`, this.scene);
+    node.position.set(at.x, height, at.z);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2;
+      const mote = MeshBuilder.CreateSphere(`fx-orbit-mote-${this.fxSeq++}`, { diameter: 0.075, segments: 5 }, this.scene);
+      mote.parent = node;
+      mote.material = material;
+      mote.position.set(Math.cos(angle) * radius, Math.sin(angle * 2) * 0.09, Math.sin(angle) * radius);
+      mote.isPickable = false;
+    }
+    this.castFx.push({
+      node,
+      material,
+      born: performance.now(),
+      ttl: ttl * 1000,
+      kind: 'orbit',
+      spin: 2.4,
+      alpha: 0.9,
+      delay,
+    });
+  }
+
   private animateCastFx(now: number): void {
     for (let i = this.castFx.length - 1; i >= 0; i--) {
       const fx = this.castFx[i];
@@ -2358,6 +2544,18 @@ export class ArenaScene {
           fx.material.alpha = (fx.alpha ?? 0.7) * (1 - t);
           break;
         }
+        case 'scorch': {
+          const scale = (fx.startScale ?? 0.25) + ((fx.endScale ?? 1) - (fx.startScale ?? 0.25)) * (1 - Math.pow(1 - t, 2));
+          fx.node.scaling.setAll(scale);
+          fx.material.alpha = (fx.alpha ?? 0.35) * (1 - t);
+          break;
+        }
+        case 'orbit': {
+          fx.node.rotation.y = t * (fx.spin ?? 2.4);
+          fx.node.scaling.setAll(1 + Math.sin(t * Math.PI) * 0.08);
+          fx.material.alpha = (fx.alpha ?? 0.9) * (1 - t * t);
+          break;
+        }
       }
     }
   }
@@ -2371,6 +2569,7 @@ export class ArenaScene {
     const model = visual.model;
     if (visual.attackTimer > 0) visual.attackTimer = Math.max(0, visual.attackTimer - dt);
     if (visual.castTimer > 0) visual.castTimer = Math.max(0, visual.castTimer - dt);
+    if (visual.hitTimer > 0) visual.hitTimer = Math.max(0, visual.hitTimer - dt);
     const animation = visual.animation;
     const t = this.time + visual.idleSeed;
     const frame = computeAnimationFrame(animation, visual.attackTimer, visual.castTimer);
@@ -2380,6 +2579,7 @@ export class ArenaScene {
     const bob =
       Math.sin(t * animation.idleBobSpeed) * animation.idleBobAmount +
       Math.sin(t * animation.idleBobSpeed * 1.7) * animation.idleBobAmount * 0.33;
+    const flinch = visual.hitTimer > 0 ? Math.sin((1 - visual.hitTimer / 0.2) * Math.PI) : 0;
     let forward = 0;
     if (swing > 0) {
       if (model.attackStyle === 'ranged') forward = -swing * animation.lunge * 0.58;
@@ -2387,13 +2587,17 @@ export class ArenaScene {
       else forward = swing * animation.lunge;
     }
     if (cast > 0) forward += cast * 0.04;
+    forward -= flinch * 0.1;
 
-    model.body.position.set(0, model.hover + bob, forward);
-    model.body.rotation.x = -cast * animation.bodyPitch + (model.attackStyle === 'beast' ? swing * animation.beastPitch : 0);
+    model.body.position.set(0, model.hover + bob + flinch * 0.025, forward);
+    model.body.rotation.x =
+      -cast * animation.bodyPitch +
+      (model.attackStyle === 'beast' ? swing * animation.beastPitch : 0) +
+      flinch * 0.11;
     model.body.rotation.z =
       Math.sin(t * animation.idleSwaySpeed) * animation.idleSwayAmount +
       (model.attackStyle === 'melee' ? swing * animation.meleeRoll : 0);
-    model.body.scaling.setAll(model.gradeScale * (1 + cast * animation.castScale + swing * animation.swingScale));
+    model.body.scaling.setAll(model.gradeScale * (1 + cast * animation.castScale + swing * animation.swingScale + flinch * 0.05));
 
     if (model.weapon) {
       let wx = model.weaponBase.x;
@@ -2484,6 +2688,41 @@ export class ArenaScene {
     this.applyMeters(visual);
   }
 
+  /** Turns the per-ability camera shake on or off and settles the camera at once. */
+  setCameraShakeEnabled(enabled: boolean): void {
+    this.cameraShakeEnabled = enabled;
+    if (enabled) return;
+    this.shakeTime = 0;
+    this.shakeStrength = 0;
+    this.shakeDuration = 0;
+    if (this.cameraBaseTarget) this.camera.target.copyFrom(this.cameraBaseTarget);
+  }
+
+  private shakeCamera(strength: number, duration: number): void {
+    if (!this.cameraShakeEnabled) return;
+    this.shakeStrength = Math.max(this.shakeStrength, strength);
+    this.shakeDuration = Math.max(this.shakeDuration, duration);
+    this.shakeTime = Math.max(this.shakeTime, duration);
+  }
+
+  private applyCameraShake(dt: number): void {
+    if (!this.cameraBaseTarget) this.cameraBaseTarget = this.camera.target.clone();
+    if (!this.cameraShakeEnabled || this.shakeTime <= 0) return;
+    this.shakeTime = Math.max(0, this.shakeTime - dt);
+    const decay = this.shakeDuration > 0 ? this.shakeTime / this.shakeDuration : 0;
+    const amount = this.shakeStrength * decay;
+    this.camera.target.set(
+      this.cameraBaseTarget.x + (Math.random() - 0.5) * amount,
+      this.cameraBaseTarget.y + (Math.random() - 0.5) * amount * 0.6,
+      this.cameraBaseTarget.z + (Math.random() - 0.5) * amount,
+    );
+    if (this.shakeTime === 0) {
+      this.camera.target.copyFrom(this.cameraBaseTarget);
+      this.shakeStrength = 0;
+      this.shakeDuration = 0;
+    }
+  }
+
   private animate(): void {
     this.animateEnvironment();
     const pathFx = this.dragPathFx;
@@ -2493,6 +2732,7 @@ export class ArenaScene {
       pathFx.material.alpha = 0.82 + Math.sin(this.time * 11) * 0.12;
     }
     const dt = Math.min(0.06, this.engine.getDeltaTime() / 1000);
+    this.applyCameraShake(dt);
     for (const visual of this.unitVisuals.values()) {
       const leaping = visual.leap !== null;
       if (visual.leap) {

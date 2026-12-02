@@ -1,4 +1,5 @@
 import { getUnitDef } from '../shared/content';
+import * as Sound from './sound.js';
 import {
   BENCH_SIZE,
   CLASS_NAMES,
@@ -11,6 +12,7 @@ import {
   XP_BUY_COST,
   type BattleSnapshot,
   type LobbySettings,
+  type MatchStats,
   type RoomView,
   type SelfView,
   type ServerMessage,
@@ -141,6 +143,43 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+interface GameSettings {
+  music: boolean;
+  musicVolume: number;
+  unitSounds: boolean;
+  hoverSounds: boolean;
+  cameraShake: boolean;
+}
+
+const GAME_SETTINGS_KEY = 'autoflow.settings';
+const DEFAULT_GAME_SETTINGS: GameSettings = {
+  music: true,
+  musicVolume: 0.35,
+  unitSounds: true,
+  hoverSounds: true,
+  cameraShake: true,
+};
+
+function loadGameSettings(): GameSettings {
+  const stored = readJson<Partial<GameSettings> | null>(GAME_SETTINGS_KEY, null);
+  const rawVolume = Number(stored?.musicVolume);
+  return {
+    music: stored?.music ?? DEFAULT_GAME_SETTINGS.music,
+    musicVolume: Number.isFinite(rawVolume)
+      ? Math.min(1, Math.max(0, rawVolume))
+      : DEFAULT_GAME_SETTINGS.musicVolume,
+    unitSounds: stored?.unitSounds ?? DEFAULT_GAME_SETTINGS.unitSounds,
+    hoverSounds: stored?.hoverSounds ?? DEFAULT_GAME_SETTINGS.hoverSounds,
+    cameraShake: stored?.cameraShake ?? DEFAULT_GAME_SETTINGS.cameraShake,
+  };
+}
+
+let gameSettings = loadGameSettings();
+
+function saveGameSettings(): void {
+  localStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify(gameSettings));
+}
+
 function loadAccounts(): LocalProfile[] {
   const list = readJson<unknown>('autoflow.accounts', []);
   if (!Array.isArray(list)) return [];
@@ -231,6 +270,7 @@ let room: RoomView | null = null;
 let battle: BattleSnapshot | null = null;
 let selectedUid: string | null = null;
 let lastRoomAt = 0;
+let lastCountdownSecond = -1;
 let gameOverShown = false;
 let surrenderPending = false;
 type ScreenName = 'auth' | 'menu' | 'play' | 'map' | 'create' | 'lobby' | 'game';
@@ -283,6 +323,17 @@ const gameOver = byId('gameOver');
 const gameOverTitle = byId('gameOverTitle');
 const gameOverText = byId('gameOverText');
 const gameOverEmblem = byId('gameOverEmblem');
+const gameOverPlace = byId('gameOverPlace');
+const gameOverKicker = byId('gameOverKicker');
+const gameOverGrade = byId('gameOverGrade');
+const gameOverGradeValue = byId('gameOverGradeValue');
+const gameOverScore = byId('gameOverScore');
+const gameOverSummary = byId('gameOverSummary');
+const gameOverBadges = byId('gameOverBadges');
+const gameOverMvp = byId('gameOverMvp');
+const gameOverUnits = byId('gameOverUnits');
+const gameOverUnitCount = byId('gameOverUnitCount');
+const gameOverXp = byId('gameOverXp');
 const mapGrid = byId('mapGrid');
 const shopToggleBtn = byId<HTMLButtonElement>('shopToggleBtn');
 const shopCloseBtn = byId<HTMLButtonElement>('shopCloseBtn');
@@ -305,14 +356,17 @@ const playNameLabel = byId('playNameLabel');
 const playMapName = byId('playMapName');
 const playAvatarGlyph = byId('playAvatarGlyph');
 const menuAvatarGlyph = byId('menuAvatarGlyph');
-const menuAvatarIcon = byId('menuAvatarIcon');
+const menuAvatarIcon = byId<HTMLImageElement>('menuAvatarIcon');
+const menuProfileBtn = byId<HTMLButtonElement>('menuProfileBtn');
 const menuLevelValue = byId('menuLevelValue');
+const menuPlayerName = byId('menuPlayerName');
 const menuXpFill = byId('menuXpFill');
+const playRankBadge = byId('playRankBadge');
 const mapCurrentName = byId('mapCurrentName');
 const authNameInput = byId<HTMLInputElement>('authNameInput');
 const authSubmit = byId<HTMLButtonElement>('authSubmit');
 const authContinue = byId<HTMLButtonElement>('authContinue');
-const authAvatarGrid = byId('authAvatarGrid');
+const authRankCard = byId('authRankCard');
 const authMessage = byId('authMessage');
 const menuCanvas = byId<HTMLCanvasElement>('menuCanvas');
 let menuBackdrop: MenuBackdrop | null = null;
@@ -332,6 +386,7 @@ const scene = new ArenaScene(
     onCellClick: (x, y) => {
       if (!room || room.phase !== 'prep' || !room.self?.alive) return;
       if (!selectedUid) return;
+      uiSound('place');
       net.send({ type: 'move_unit', uid: selectedUid, to: { type: 'board', x, y } });
       selectedUid = null;
       refreshSelection();
@@ -342,6 +397,7 @@ const scene = new ArenaScene(
       if (selectedUid && selectedUid !== uid) {
         const target = self.board.find((unit) => unit.uid === uid);
         if (target) {
+          uiSound('place');
           net.send({ type: 'move_unit', uid: selectedUid, to: { type: 'board', x: target.x, y: target.y } });
           selectedUid = null;
           refreshSelection();
@@ -349,12 +405,225 @@ const scene = new ArenaScene(
         }
       }
       selectedUid = selectedUid === uid ? null : uid;
+      uiSound('select');
       refreshSelection();
     },
     onFloatText: spawnFloatText,
   },
   currentMap,
 );
+const menuMusic = new Audio('/audio/menu.mp3');
+menuMusic.loop = true;
+menuMusic.preload = 'auto';
+menuMusic.volume = 0;
+const battleMusic = new Audio('/audio/battle.mp3');
+battleMusic.loop = true;
+battleMusic.preload = 'auto';
+battleMusic.volume = 0;
+let musicUnlocked = false;
+const musicFades = new WeakMap<HTMLAudioElement, number>();
+const musicFadeTargets = new WeakMap<HTMLAudioElement, number>();
+let activeMusicTrack: 'menu' | 'battle' | null = null;
+
+function musicTargetVolume(): number {
+  return Math.min(1, Math.max(0, gameSettings.musicVolume));
+}
+
+function stopMusicFade(audio: HTMLAudioElement): void {
+  const raf = musicFades.get(audio);
+  if (raf !== undefined) {
+    cancelAnimationFrame(raf);
+    musicFades.delete(audio);
+  }
+}
+
+function fadeMusic(audio: HTMLAudioElement, target: number, durationMs: number, onDone?: () => void): void {
+  stopMusicFade(audio);
+  musicFadeTargets.set(audio, target);
+  const from = audio.volume;
+  if (durationMs <= 0 || Math.abs(from - target) < 0.001) {
+    audio.volume = target;
+    onDone?.();
+    return;
+  }
+  const started = performance.now();
+  const step = (now: number): void => {
+    const t = Math.min(1, (now - started) / durationMs);
+    const eased = t * (2 - t);
+    audio.volume = from + (target - from) * eased;
+    if (t < 1) {
+      musicFades.set(audio, requestAnimationFrame(step));
+    } else {
+      musicFades.delete(audio);
+      audio.volume = target;
+      onDone?.();
+    }
+  };
+  musicFades.set(audio, requestAnimationFrame(step));
+}
+
+function randomizeMusicStart(audio: HTMLAudioElement): void {
+  const apply = (): void => {
+    const duration = audio.duration;
+    if (!Number.isFinite(duration) || duration <= 2) return;
+    audio.currentTime = Math.random() * Math.max(0, duration - 2);
+  };
+  if (audio.readyState >= 1 && Number.isFinite(audio.duration)) {
+    apply();
+  } else {
+    audio.addEventListener('loadedmetadata', apply, { once: true });
+  }
+}
+
+function desiredMusicTrack(): 'menu' | 'battle' | null {
+  if (!gameSettings.music) return null;
+  if (currentScreen === 'game' && room?.phase === 'combat') return 'battle';
+  if (currentScreen === 'menu' || currentScreen === 'auth' || currentScreen === 'play' || currentScreen === 'map' || currentScreen === 'create') return 'menu';
+  return null;
+}
+
+function playMusicTrack(track: 'menu' | 'battle', targetVolume: number): void {
+  const audio = track === 'menu' ? menuMusic : battleMusic;
+  const other = track === 'menu' ? battleMusic : menuMusic;
+  const switchingTrack = activeMusicTrack !== track;
+
+  if (!other.paused || musicFades.has(other)) {
+    fadeMusic(other, 0, 800, () => {
+      other.pause();
+    });
+  }
+
+  const startAndFade = (): void => {
+    if (audio.paused) {
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    fadeMusic(audio, targetVolume, switchingTrack ? 1200 : 350);
+  };
+
+  if (switchingTrack) {
+    audio.volume = 0;
+    if (audio.readyState >= 1 && Number.isFinite(audio.duration) && audio.duration > 2) {
+      audio.currentTime = Math.random() * Math.max(0, audio.duration - 2);
+      startAndFade();
+    } else {
+      const onMeta = (): void => {
+        if (Number.isFinite(audio.duration) && audio.duration > 2) {
+          audio.currentTime = Math.random() * Math.max(0, audio.duration - 2);
+        }
+        if (desiredMusicTrack() === track) startAndFade();
+      };
+      audio.addEventListener('loadedmetadata', onMeta, { once: true });
+      if (audio.readyState === 0) audio.load();
+    }
+  } else {
+    if (audio.paused) {
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    fadeMusic(audio, targetVolume, 350);
+  }
+
+  activeMusicTrack = track;
+}
+
+function stopAllMusic(fadeMs = 900): void {
+  activeMusicTrack = null;
+  for (const audio of [menuMusic, battleMusic]) {
+    if (!audio.paused || audio.volume > 0.001 || musicFades.has(audio)) {
+      fadeMusic(audio, 0, fadeMs, () => {
+        audio.pause();
+      });
+    }
+  }
+}
+
+function syncMusic(): void {
+  const track = desiredMusicTrack();
+  const targetVolume = musicTargetVolume();
+
+  if (!musicUnlocked) {
+    menuMusic.volume = 0;
+    battleMusic.volume = 0;
+    return;
+  }
+
+  if (!track) {
+    stopAllMusic(900);
+    return;
+  }
+
+  playMusicTrack(track, targetVolume);
+}
+
+function unlockMusic(): void {
+  if (musicUnlocked) {
+    syncMusic();
+    return;
+  }
+  musicUnlocked = true;
+  syncMusic();
+}
+
+window.addEventListener('pointerdown', unlockMusic, { capture: true });
+window.addEventListener('keydown', unlockMusic, { capture: true });
+
+/** Applies persisted game settings to the live scene and future audio hooks. */
+function applyGameSettings(): void {
+  scene.setCameraShakeEnabled(gameSettings.cameraShake);
+  document.body.dataset.music = gameSettings.music ? 'on' : 'off';
+  document.body.dataset.unitSounds = gameSettings.unitSounds ? 'on' : 'off';
+  document.body.dataset.hoverSounds = gameSettings.hoverSounds ? 'on' : 'off';
+  document.body.dataset.cameraShake = gameSettings.cameraShake ? 'on' : 'off';
+  syncMusic();
+  syncSoundToggles();
+}
+
+let quickMuteSavedMusic: boolean | null = null;
+
+function isAllAudioMuted(): boolean {
+  return Sound.isMuted() && !gameSettings.music;
+}
+
+function syncSoundToggles(): void {
+  const muted = isAllAudioMuted() || Sound.isMuted();
+  const label = muted ? 'Звук и музыка выключены' : 'Звук и музыка включены';
+  const text = muted ? 'Выкл' : 'Звук';
+  const buttons = document.querySelectorAll<HTMLButtonElement>('#soundToggle, [data-sound-toggle]');
+  for (const btn of buttons) {
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+    btn.classList.toggle('is-muted', muted);
+    const textEl = btn.querySelector('.sound-toggle-text');
+    if (textEl) textEl.textContent = text;
+    if (btn.hasAttribute('data-sound-toggle')) {
+      btn.textContent = muted ? '🔇' : '♫';
+    }
+  }
+}
+
+function toggleSoundMuted(): void {
+  const muted = isAllAudioMuted() || Sound.isMuted();
+  if (!muted) {
+    quickMuteSavedMusic = gameSettings.music;
+    Sound.setMuted(true);
+    gameSettings = { ...gameSettings, music: false };
+  } else {
+    Sound.setMuted(false);
+    const restoreMusic = quickMuteSavedMusic ?? true;
+    quickMuteSavedMusic = null;
+    gameSettings = { ...gameSettings, music: restoreMusic };
+  }
+  saveGameSettings();
+  syncSoundToggles();
+  applyGameSettings();
+  if (!Sound.isMuted()) Sound.blip();
+}
+
+Sound.initSoundUnlock();
+applyGameSettings();
+
 const shopPreview = new ShopPreview(byId<HTMLCanvasElement>('shopPreview'));
 const benchPreview = new ShopPreview(byId<HTMLCanvasElement>('benchPreview'), {
   capacity: BENCH_SIZE,
@@ -411,44 +680,159 @@ function syncMapLabels(): void {
 }
 
 function syncAvatarUI(): void {
-  const avatar = avatarById(storedAvatarId());
-  const photo = storedAvatarPhoto();
-  for (const host of [menuAvatarGlyph, playAvatarGlyph]) {
-    host.innerHTML = photo
-      ? `<img class="avatar-photo" src="${photo}" alt="" draggable="false" />`
-      : escapeHtml(avatar.glyph);
-    host.style.setProperty('--avatar-tone', avatar.tone);
-    host.classList.toggle('has-photo', Boolean(photo));
-  }
-  // The small badge next to the profile shows the icon used in the leaderboard.
-  menuAvatarIcon.textContent = avatar.glyph;
-  menuAvatarIcon.style.setProperty('--avatar-tone', avatar.tone);
+  syncIdentityAvatars(rankForLevel(levelForXp(playerXp())));
   playersSig = '';
   if (room) renderPlayers();
 }
 
 const XP_PER_LEVEL = 100;
 
+interface RankDef {
+  id: string;
+  name: string;
+  minLevel: number;
+  tone: string;
+  glyph: string;
+  image: string;
+  blurb: string;
+}
+
+/**
+ * Profile ladder. This is intentionally separate from the match grade
+ * (S/A/B/C/D) shown on the recap: ranks are long-term progression, use their
+ * own colours and always spell out a name next to the letter.
+ */
+const RANKS: RankDef[] = [
+  {
+    id: 'A',
+    name: 'Apostle',
+    minLevel: 25,
+    tone: '#ff7a8c',
+    glyph: '✠',
+    image: '/img/ranks/apostle.svg',
+    blurb: 'Высший ранг арены. Ваше имя уже стало легендой.',
+  },
+  {
+    id: 'B',
+    name: 'Demigod',
+    minLevel: 20,
+    tone: '#f0a35e',
+    glyph: '♛',
+    image: '/img/ranks/demigod.svg',
+    blurb: 'На грани бессмертия. Остался один шаг до вершины.',
+  },
+  {
+    id: 'C',
+    name: 'Leviathan',
+    minLevel: 15,
+    tone: '#a98bf5',
+    glyph: '♆',
+    image: '/img/ranks/leviathan.svg',
+    blurb: 'Глубинная мощь, которую почти невозможно остановить.',
+  },
+  {
+    id: 'D',
+    name: 'Apollo',
+    minLevel: 10,
+    tone: '#7fda9c',
+    glyph: '❖',
+    image: '/img/ranks/apollo.svg',
+    blurb: 'Светлый чемпион арены. Ваши победы говорят сами за себя.',
+  },
+  {
+    id: 'E',
+    name: 'Nova',
+    minLevel: 5,
+    tone: '#63d4e6',
+    glyph: '✦',
+    image: '/img/ranks/nova.svg',
+    blurb: 'Вспышка силы. Первые серьёзные победы уже позади.',
+  },
+  {
+    id: 'F',
+    name: 'Outsider',
+    minLevel: 1,
+    tone: '#93a1b3',
+    glyph: '◇',
+    image: '/img/ranks/outsider.svg',
+    blurb: 'Странник без имени. Путь к вершине только начинается.',
+  },
+];
+
 function playerXp(): number {
   const stored = Number(localStorage.getItem('autoflow.xp') ?? '0');
   return Number.isFinite(stored) && stored > 0 ? Math.floor(stored) : 0;
 }
 
-function syncProgressUI(): void {
-  const xp = playerXp();
-  menuLevelValue.textContent = String(Math.floor(xp / XP_PER_LEVEL) + 1);
-  menuXpFill.style.width = `${xp % XP_PER_LEVEL}%`;
+function levelForXp(xp: number): number {
+  return Math.floor(xp / XP_PER_LEVEL) + 1;
 }
 
-function grantMatchXp(placement: number): void {
+function rankForLevel(level: number): RankDef {
+  return RANKS.find((rank) => level >= rank.minLevel) ?? RANKS[RANKS.length - 1];
+}
+
+function nextRankFor(rank: RankDef): RankDef | null {
+  const index = RANKS.indexOf(rank);
+  return index > 0 ? RANKS[index - 1] : null;
+}
+
+/** Profile identity art: the uploaded photo wins, otherwise the rank emblem. */
+function rankAvatarMarkup(rank: RankDef): string {
+  const photo = storedAvatarPhoto();
+  return photo
+    ? `<img class="avatar-photo" src="${photo}" alt="" draggable="false" />`
+    : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`;
+}
+
+function syncIdentityAvatars(rank: RankDef): void {
+  const photo = storedAvatarPhoto();
+  for (const host of [menuAvatarGlyph, playAvatarGlyph]) {
+    host.innerHTML = rankAvatarMarkup(rank);
+    host.classList.toggle('has-photo', Boolean(photo));
+    host.style.setProperty('--avatar-tone', rank.tone);
+    host.style.setProperty('--rank-tone', rank.tone);
+  }
+  // The small badge used to show the old avatar icon; it now carries the rank.
+  menuAvatarIcon.src = rank.image;
+  menuAvatarIcon.alt = `${rank.id} · ${rank.name}`;
+  menuAvatarIcon.title = `${rank.id} · ${rank.name}`;
+  menuAvatarIcon.style.setProperty('--rank-tone', rank.tone);
+}
+
+function syncProgressUI(): void {
+  const xp = playerXp();
+  const level = levelForXp(xp);
+  const rank = rankForLevel(level);
+  const inLevel = xp % XP_PER_LEVEL;
+  menuLevelValue.textContent = String(level);
+  menuProfileBtn.style.setProperty('--rank-tone', rank.tone);
+  syncIdentityAvatars(rank);
+  menuXpFill.style.width = `${inLevel}%`;
+  menuXpFill.style.setProperty('--rank-tone', rank.tone);
+  menuProfileBtn.title = `Ранг ${rank.id} · ${rank.name} — уровень ${level} (${inLevel}/${XP_PER_LEVEL} XP)`;
+  menuProfileBtn.setAttribute(
+    'aria-label',
+    `Профиль. Ранг ${rank.id} ${rank.name}, уровень ${level}`,
+  );
+  if (playRankBadge) {
+    playRankBadge.textContent = rank.id;
+    playRankBadge.style.setProperty('--rank-tone', rank.tone);
+    playRankBadge.title = `${rank.id} · ${rank.name}`;
+  }
+}
+
+function grantMatchXp(placement: number): number {
   const gained = Math.max(12, 40 - Math.max(1, placement) * 4);
   localStorage.setItem('autoflow.xp', String(playerXp() + gained));
   syncProgressUI();
+  return gained;
 }
 
 function syncNameLabels(): void {
   const name = playerNameInput.value.trim() || 'Странник';
   playNameLabel.textContent = name;
+  menuPlayerName.textContent = name;
   syncAvatarUI();
   syncProgressUI();
 }
@@ -502,10 +886,13 @@ async function refreshCustomMaps(): Promise<void> {
 
 function setShopOpen(open: boolean): void {
   const canPrepare = Boolean(room?.self?.alive && room.phase === 'prep');
-  shopOpen = open && canPrepare;
+  const next = open && canPrepare;
+  const changed = next !== shopOpen;
+  shopOpen = next;
   shopBar.classList.toggle('hidden', !shopOpen);
   shopToggleBtn.classList.toggle('active', shopOpen);
   shopToggleBtn.setAttribute('aria-pressed', String(shopOpen));
+  if (changed) uiSound(shopOpen ? 'shopCall' : 'close');
 }
 
 function showScreen(name: ScreenName): void {
@@ -527,6 +914,7 @@ function showScreen(name: ScreenName): void {
   } else {
     menuBackdrop?.hide();
   }
+  syncMusic();
 }
 
 function currentName(): string {
@@ -551,6 +939,8 @@ function requireOnline(): boolean {
 }
 
 function toast(message: string, kind: 'info' | 'error' | 'success' = 'info'): void {
+  if (kind === 'success') Sound.chime();
+  else if (kind === 'error') Sound.error();
   const container = byId('toasts');
   const el = document.createElement('div');
   el.className = `toast ${kind === 'info' ? '' : kind}`.trim();
@@ -609,6 +999,7 @@ function handleServerMessage(message: ServerMessage): void {
         message.totalPlayers,
         message.victory,
         surrenderPending ? 'surrender' : undefined,
+        message.stats,
       );
       surrenderPending = false;
       break;
@@ -635,30 +1026,41 @@ function portraitFor(name: string): string | null {
   return file ? `/img/bot/webp/${file}.webp` : null;
 }
 
-function avatarForName(seed: string): AvatarDef {
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619) >>> 0;
+/**
+ * Rank shown for a player in shared match UI. The local player uses their real
+ * profile rank; everyone else uses the in-match level shown next to the emblem.
+ */
+function playerRankFor(player: RoomView['players'][number], isSelf: boolean): RankDef {
+  const level = isSelf ? levelForXp(playerXp()) : Math.max(1, player.level);
+  return rankForLevel(level);
+}
+
+function shuffle<T>(list: T[]): T[] {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
   }
-  return AVATARS[hash % AVATARS.length];
+  return list;
 }
 
 function loadCardMarkup(player: RoomView['players'][number], isSelf: boolean): string {
-  const avatar = isSelf ? avatarById(storedAvatarId()) : avatarForName(`${player.name}#${player.id}`);
+  const rank = playerRankFor(player, isSelf);
   const name = escapeHtml(player.name);
   const level = player.isBot ? `Бот · ур. ${player.level}` : `Уровень ${player.level}`;
   const portrait = isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null;
   const art = portrait
     ? `<img class="load-card-portrait" src="${portrait}" alt="" decoding="async" />`
-    : `<span class="load-card-glyph">${avatar.glyph}</span>`;
+    : `<img class="load-card-rank" src="${rank.image}" alt="" draggable="false" />`;
   return `
-    <article class="load-card${isSelf ? ' is-self' : ''}" style="--tone:${avatar.tone}">
+    <article class="load-card${isSelf ? ' is-self' : ''}" style="--tone:${rank.tone};--rank-tone:${rank.tone}">
       <div class="load-card-art${portrait ? ' has-portrait' : ''}" aria-hidden="true">
         ${art}
         <span class="load-card-hero">${name}</span>
       </div>
       <div class="load-card-plate">
-        <span class="load-card-avatar" aria-hidden="true">${avatar.glyph}</span>
+        <span class="load-card-avatar" aria-hidden="true" title="${rank.id} · ${rank.name}">
+          <img src="${rank.image}" alt="" draggable="false" />
+        </span>
         <span class="load-card-meta">
           <b class="load-card-name">${name}</b>
           <span class="load-card-level">${level}</span>
@@ -681,9 +1083,9 @@ function revealLoadedPortraits(): void {
 function renderMatchRoster(): void {
   if (!room) return;
   const selfId = room.selfId;
-  const ordered = room.players.filter((player) => player.id !== selfId);
-  const self = room.players.find((player) => player.id === selfId);
-  if (self) ordered.push(self);
+  // The splash is a peek at the table, so shuffle it on every match. The self
+  // card stays identifiable through its gold outline and "вы" tag.
+  const ordered = shuffle(room.players.slice());
   const total = Math.max(ordered.length, 2);
   loadRoster.style.setProperty('--cols', String(Math.ceil(total / 2)));
   loadRoster.innerHTML = ordered.map((player) => loadCardMarkup(player, player.id === selfId)).join('');
@@ -753,8 +1155,22 @@ function cancelMatchLoading(): void {
 function handleRoom(nextRoom: RoomView): void {
   const previous = room;
   const enteringMatch = nextRoom.phase !== 'waiting' && (!previous || previous.phase === 'waiting');
+  let didStarUp = false;
+  if (previous?.self && nextRoom.self) {
+    const prevStars = new Map<string, number>();
+    for (const unit of previous.self.board) prevStars.set(unit.uid, unit.star);
+    for (const unit of previous.self.bench) prevStars.set(unit.uid, unit.star);
+    for (const unit of [...nextRoom.self.board, ...nextRoom.self.bench]) {
+      const prevStar = prevStars.get(unit.uid);
+      if ((prevStar !== undefined && unit.star > prevStar) || (prevStar === undefined && unit.star > 1)) {
+        didStarUp = true;
+        break;
+      }
+    }
+  }
   room = nextRoom;
   lastRoomAt = Date.now();
+  if (didStarUp && !enteringMatch && !matchLoading) uiSound('starUp');
   if (drag && (nextRoom.phase !== 'prep' || !nextRoom.self?.alive)) cancelDrag();
   if (selectedUid && nextRoom.self) {
     const exists =
@@ -781,6 +1197,7 @@ function handleRoom(nextRoom: RoomView): void {
     shopOpen = false;
   }
   document.body.dataset.phase = nextRoom.phase;
+  syncMusic();
 
   if (enteringMatch) startMatchLoading();
 
@@ -801,6 +1218,7 @@ function handleRoom(nextRoom: RoomView): void {
       nextRoom.players.length,
       false,
       'surrender',
+      nextRoom.self.matchStats,
     );
     surrenderPending = false;
   }
@@ -810,6 +1228,7 @@ function handleRoom(nextRoom: RoomView): void {
       nextRoom.players.length,
       nextRoom.self.placement === 1,
       surrenderPending ? 'surrender' : undefined,
+      nextRoom.self.matchStats,
     );
     surrenderPending = false;
   }
@@ -957,6 +1376,7 @@ function activateDrag(): void {
   if (shopOpen) setShopOpen(false);
   scene.setDragging(true);
   scene.setDraggedUnit(drag.uid);
+  uiSound('pickup');
   if (drag.source === 'bench') {
     drag.ghost = createDragGhost(drag.defId, drag.star);
     document.body.appendChild(drag.ghost);
@@ -1087,6 +1507,7 @@ function finishDrag(event: PointerEvent): void {
     });
     selectedUid = null;
     refreshSelection();
+    uiSound('place');
   } else if (overBench) {
     toast('На скамью нельзя: она заполнена.', 'error');
   } else if (cell && cellValid) {
@@ -1094,6 +1515,7 @@ function finishDrag(event: PointerEvent): void {
     net.send({ type: 'move_unit', uid, to: { type: 'board', x: cell.x, y: cell.y } });
     selectedUid = null;
     refreshSelection();
+    uiSound('place');
   } else if (cell) {
     toast('Сюда ставить нельзя.', 'error');
   }
@@ -1262,9 +1684,19 @@ function updateClock(): void {
   if (room.phase === 'finished') {
     timer.textContent = '—';
     label.textContent = 'завершён';
+    lastCountdownSecond = -1;
     return;
   }
-  timer.textContent = String(Math.ceil(remaining));
+  const second = Math.ceil(remaining);
+  timer.textContent = String(second);
+  if (room.phase === 'prep' && second > 0 && second <= 5) {
+    if (second !== lastCountdownSecond) {
+      lastCountdownSecond = second;
+      Sound.countdownTick(second);
+    }
+  } else {
+    lastCountdownSecond = -1;
+  }
   label.textContent =
     room.phase === 'prep' ? 'подготовка' : room.phase === 'combat' ? 'бой' : room.phase === 'result' ? 'итоги' : 'ожидание';
 }
@@ -1272,9 +1704,9 @@ function updateClock(): void {
 function renderPlayers(): void {
   if (!room) return;
   const maxLives = Math.max(1, room.settings.startingLives);
-  const sig = `${room.selfId}|${maxLives}|${room.opponentId ?? ''}|${storedAvatarId()}|${
-    storedAvatarPhoto() ? 'photo' : 'glyph'
-  }|${JSON.stringify(room.players)}`;
+  const sig = `${room.selfId}|${maxLives}|${room.opponentId ?? ''}|${
+    storedAvatarPhoto() ? 'photo' : 'rank'
+  }|${levelForXp(playerXp())}|${JSON.stringify(room.players)}`;
   if (sig === playersSig) return;
   playersSig = sig;
   const players = [...room.players].sort((a, b) => {
@@ -1302,16 +1734,15 @@ function renderPlayers(): void {
             ? `<span class="leader-streak cold" title="Серия поражений: ${Math.abs(player.streak)}">▼ ${Math.abs(player.streak)}</span>`
             : '';
       const isSelf = player.id === room?.selfId;
-      // The local player shows the avatar picked in the profile (photo first,
-      // then the selected icon); bots show their official portraits.
+      // Photos and official bot portraits win; otherwise the rank emblem is the
+      // player's identity icon, replacing the old avatar glyphs.
       const photo = isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null;
+      const displayRank = playerRankFor(player, isSelf);
       const leaderAvatar = photo
         ? `<span class="leader-avatar has-photo"><img class="leader-photo" src="${photo}" alt="" decoding="async" /></span>`
-        : `<span class="leader-avatar" style="${avatarStyle(
-            isSelf ? storedAvatarId() : avatarForName(`${player.name}#${player.id}`).id,
-          )}"><b class="leader-icon">${
-            isSelf ? avatarById(storedAvatarId()).glyph : avatarForName(`${player.name}#${player.id}`).glyph
-          }</b></span>`;
+        : `<span class="leader-avatar" style="--rank-tone:${displayRank.tone}" title="${displayRank.id} · ${displayRank.name}">
+            <img class="leader-rank-icon" src="${displayRank.image}" alt="${displayRank.id} · ${displayRank.name}" draggable="false" />
+          </span>`;
       return `
         <div class="${classes.join(' ')}" data-player-id="${escapeHtml(player.id)}" data-streak="${Math.min(8, Math.max(0, player.streak))}">
           <span class="leader-rank ${rank === 1 ? 'first' : ''}">${rank}</span>
@@ -1721,6 +2152,7 @@ function openCreateScreen(): void {
 }
 
 function openRulesModal(): void {
+  uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="rulesModal">
       <div class="modal rules-modal">
@@ -1773,6 +2205,7 @@ function openRulesModal(): void {
 
 function openSurrenderModal(): void {
   if (!room?.self?.alive || room.phase === 'finished') return;
+  uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="surrenderModal">
       <div class="modal confirm-modal">
@@ -1796,24 +2229,59 @@ function openSurrenderModal(): void {
   });
 }
 
+let lastUiSoundAt = 0;
+function uiSound(kind: 'tap' | 'open' | 'close' | 'place' | 'pickup' | 'buy' | 'sell' | 'reroll' | 'lock' | 'xp' | 'select' | 'warn' | 'chime' | 'error' | 'thunk' | 'starUp' | 'shopCall' = 'tap'): void {
+  const now = performance.now();
+  if (now - lastUiSoundAt < 40) return;
+  lastUiSoundAt = now;
+  switch (kind) {
+    case 'open': Sound.open(); break;
+    case 'close': Sound.close(); break;
+    case 'place': Sound.place(); break;
+    case 'pickup': Sound.pickup(); break;
+    case 'buy': Sound.buy(); break;
+    case 'sell': Sound.sell(); break;
+    case 'reroll': Sound.reroll(); break;
+    case 'lock': Sound.lock(); break;
+    case 'xp': Sound.xp(); break;
+    case 'select': Sound.select(); break;
+    case 'warn': Sound.warn(); break;
+    case 'chime': Sound.chime(); break;
+    case 'error': Sound.error(); break;
+    case 'thunk': Sound.thunk(); break;
+    case 'starUp': Sound.starUp(); break;
+    case 'shopCall': Sound.shopCall(); break;
+    default: Sound.blip(); break;
+  }
+}
+function uiBlip(): void { uiSound('tap'); }
+
 function closeModal(): void {
-  modalRoot.innerHTML = '';
+  if (modalRoot.innerHTML) {
+    uiSound('close');
+    modalRoot.innerHTML = '';
+  }
 }
 
 // ---------- Auth, profile and settings ----------
 
 let authMode: 'login' | 'register' = 'login';
-let pendingAuthAvatar = AVATARS[0].id;
 
-function renderAuthAvatarGrid(): void {
-  authAvatarGrid.innerHTML = AVATARS.map(
-    (avatar) => `
-      <button class="avatar-choice ${avatar.id === pendingAuthAvatar ? 'selected' : ''}" type="button"
-        data-auth-avatar="${avatar.id}" style="${avatarStyle(avatar.id)}" aria-label="Аватар ${avatar.id}"
-        aria-pressed="${avatar.id === pendingAuthAvatar}">
-        <span>${avatar.glyph}</span>
-      </button>`,
-  ).join('');
+function renderAuthRankCard(): void {
+  const xp = playerXp();
+  const level = levelForXp(xp);
+  const rank = rankForLevel(level);
+  authRankCard.style.setProperty('--rank-tone', rank.tone);
+  authRankCard.innerHTML = `
+    <span class="auth-rank-art">
+      <img src="${rank.image}" alt="" draggable="false" />
+      <b class="auth-rank-level">${level}</b>
+    </span>
+    <span class="auth-rank-copy">
+      <small>Ваш ранг</small>
+      <b>${rank.id} · ${rank.name}</b>
+      <span>${xp % XP_PER_LEVEL} / ${XP_PER_LEVEL} XP до следующего уровня</span>
+    </span>`;
 }
 
 function setAuthMode(mode: 'login' | 'register'): void {
@@ -1821,7 +2289,7 @@ function setAuthMode(mode: 'login' | 'register'): void {
   for (const tab of document.querySelectorAll<HTMLElement>('[data-auth-mode]')) {
     tab.classList.toggle('active', tab.dataset.authMode === mode);
   }
-  authAvatarGrid.classList.toggle('hidden', mode === 'login');
+  authRankCard.classList.toggle('hidden', mode === 'login');
   authSubmit.textContent = mode === 'login' ? 'Войти' : 'Создать профиль';
   authMessage.textContent = '';
   authMessage.className = 'auth-message';
@@ -1859,109 +2327,136 @@ function enterWithProfile(name: string, avatarId: string): void {
 function setupAuth(): void {
   const profile = readJson<Partial<LocalProfile> | null>('autoflow.profile', null);
   const accounts = loadAccounts();
-  pendingAuthAvatar = storedAvatarId();
-  renderAuthAvatarGrid();
+  renderAuthRankCard();
   authNameInput.value = profile?.name ?? playerNameInput.value;
   authContinue.classList.toggle('hidden', !profile?.name);
   if (profile?.name) authContinue.textContent = `Продолжить как ${profile.name}`;
   setAuthMode(accounts.length === 0 ? 'register' : 'login');
 }
 
-function openSettingsModal(): void {
+/** Profile editor: nickname, photo and rank showcase. */
+function openProfileModal(): void {
+  uiSound('open');
   const selected = storedAvatarId();
-  let selectedAvatar = selected;
   let pendingPhoto = storedAvatarPhoto();
-  const avatar = avatarById(selected);
-  const currentMapName = mapOption(currentMap).name;
+  const xp = playerXp();
+  const level = levelForXp(xp);
+  const rank = rankForLevel(level);
+  const nextRank = nextRankFor(rank);
+  const inLevel = xp % XP_PER_LEVEL;
+  const progressLabel = nextRank
+    ? `до ${nextRank.id} · ${nextRank.name}: ${Math.max(0, nextRank.minLevel - level)} ур.`
+    : 'высший ранг';
+  const ladder = RANKS.map((entry) => {
+    const reached = level >= entry.minLevel;
+    const current = entry.id === rank.id;
+    const higher = nextRankFor(entry);
+    const range = higher ? `${entry.minLevel}–${higher.minLevel - 1}` : `${entry.minLevel}+`;
+    const state = current ? 'сейчас' : reached ? 'пройден' : '';
+    return `<div class="rank-step${current ? ' current' : ''}${reached ? ' reached' : ''}"
+      style="--rank-tone:${entry.tone}" title="${entry.id} · ${entry.name} — ${range} ур.">
+      <span class="rank-step-art-wrap">
+        <img class="rank-step-art" src="${entry.image}" alt="" draggable="false" />
+      </span>
+      <span class="rank-step-copy"><b>${entry.id} · ${entry.name}</b><small>${range} ур.</small></span>
+      <em class="rank-step-tag">${state}</em>
+    </div>`;
+  }).join('');
   modalRoot.innerHTML = `
-    <div class="modal-backdrop" id="settingsModal">
-      <div class="modal settings-modal">
+    <div class="modal-backdrop" id="profileModal">
+      <div class="modal profile-modal">
         <header class="modal-head">
-          <h2>Настройки</h2>
-          <button class="menu-orb tiny" id="closeSettings" type="button" aria-label="Закрыть" title="Закрыть">
+          <div class="profile-heading">
+            <h2>Профиль</h2>
+            <p class="profile-heading-sub">
+              ${rank.id} · ${rank.name} <i>·</i> уровень ${level} <i>·</i> ${inLevel}/${XP_PER_LEVEL} XP
+            </p>
+          </div>
+          <button class="menu-orb tiny" id="closeProfile" type="button" aria-label="Закрыть" title="Закрыть">
             <span class="orb-glyph close" aria-hidden="true"></span>
           </button>
         </header>
-        <div class="settings-modal-grid">
-          <section class="settings-profile">
-            <div class="settings-avatar-preview${pendingPhoto ? ' has-photo' : ''}" id="settingsAvatarPreview" style="${avatarStyle(selected)}">
-              ${pendingPhoto ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />` : `<span>${avatar.glyph}</span>`}
-            </div>
-            <div class="settings-avatar-upload">
-              <input id="settingsAvatarFile" class="visually-hidden" type="file" accept="image/*" />
-              <button class="btn" id="settingsAvatarUpload" type="button">Загрузить фото</button>
-              <button class="btn" id="settingsAvatarReset" type="button"${pendingPhoto ? '' : ' disabled'}>Убрать фото</button>
-            </div>
-            <p class="settings-avatar-hint">Фото обрезается по центру и показывается в профиле и на экране загрузки. Значок ниже — иконка в таблице лидеров.</p>
-            <label class="form-field">
-              <span>Позывной</span>
-              <input id="settingsNameInput" maxlength="18" autocomplete="nickname" value="${escapeHtml(playerNameInput.value || 'Странник')}" />
-            </label>
-            <div id="settingsAvatarGrid" class="avatar-grid">
-              ${AVATARS.map(
-                (entry) => `
-                  <button class="avatar-choice ${entry.id === selected ? 'selected' : ''}" type="button"
-                    data-settings-avatar="${entry.id}" style="${avatarStyle(entry.id)}" aria-label="Аватар ${entry.id}"
-                    aria-pressed="${entry.id === selected}">
-                    <span>${entry.glyph}</span>
-                  </button>`,
-              ).join('')}
-            </div>
-          </section>
-          <section class="settings-tools">
-            <a class="tool-card panel" href="/tools/map-lab/" target="_blank" rel="noreferrer">
-              <span class="tool-icon map" aria-hidden="true"></span>
-              <b>Map Lab ↗</b>
-              <small>Редактор карт и окружения.</small>
-            </a>
-            <a class="tool-card panel" href="/tools/unit-lab/" target="_blank" rel="noreferrer">
-              <span class="tool-icon unit" aria-hidden="true"></span>
-              <b>Unit Lab ↗</b>
-              <small>Бойцы, модели и характеристики.</small>
-            </a>
-            <div class="settings-meta">
-              <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
-              <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-              <div class="setting-tile"><span>Версия</span><b>0.1.0</b></div>
-            </div>
-          </section>
+        <div class="settings-scroll profile-scroll">
+          <div class="profile-columns">
+            <section class="profile-column profile-identity-column">
+              <div class="settings-section-head"><h3>Игрок</h3><small>позывной и статистика</small></div>
+              <div class="settings-profile">
+                <div class="settings-avatar-preview${pendingPhoto ? ' has-photo' : ''}" id="profileAvatarPreview"
+                  style="--avatar-tone:${rank.tone};--rank-tone:${rank.tone}">
+                  ${pendingPhoto
+                    ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />`
+                    : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`}
+                  <span class="settings-avatar-rank-badge" aria-hidden="true">
+                    <img src="${rank.image}" alt="" draggable="false" />
+                  </span>
+                </div>
+                <label class="form-field">
+                  <span>Позывной</span>
+                  <input id="profileNameInput" maxlength="18" autocomplete="nickname" value="${escapeHtml(playerNameInput.value || 'Странник')}" />
+                </label>
+                <div class="settings-avatar-upload">
+                  <input id="profileAvatarFile" class="visually-hidden" type="file" accept="image/*" />
+                  <button class="btn" id="profileAvatarUpload" type="button">Загрузить фото</button>
+                  <button class="btn" id="profileAvatarReset" type="button"${pendingPhoto ? '' : ' disabled'}>Убрать фото</button>
+                </div>
+                <p class="settings-avatar-hint">Иконка ранга показывается в профиле, на экране загрузки и в таблице лидеров. Фото заменяет её как личный портрет.</p>
+              </div>
+            </section>
+            <section class="profile-column profile-rank-column">
+              <div class="settings-section-head"><h3>Текущий ранг</h3><small>${rank.id} · ${rank.name}</small></div>
+              <div class="rank-card" data-rank="${rank.id}" style="--rank-tone:${rank.tone}">
+                <div class="rank-art-frame">
+                  <img class="rank-art" src="${rank.image}" alt="${rank.id} · ${rank.name}" draggable="false" />
+                  <span class="rank-art-level">${level}</span>
+                </div>
+                <div class="rank-copy">
+                  <span class="rank-eyebrow">Ранг профиля · уровень ${level}</span>
+                  <h3 class="rank-title"><b>${rank.id}</b> ${rank.name}</h3>
+                  <p class="rank-blurb">${rank.blurb}</p>
+                  <div class="rank-progress" role="progressbar" aria-label="Опыт уровня"
+                    aria-valuemin="0" aria-valuemax="100" aria-valuenow="${inLevel}">
+                    <span class="rank-progress-track"><i style="width:${inLevel}%"></i></span>
+                    <span class="rank-progress-label">
+                      <b>${inLevel} / ${XP_PER_LEVEL} XP</b>
+                      <span>${progressLabel}</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="profile-column profile-ladder-column">
+              <div class="settings-section-head"><h3>Путь рангов</h3><small>6 ступеней</small></div>
+              <div class="rank-ladder" aria-label="Лестница рангов">${ladder}</div>
+            </section>
+          </div>
         </div>
         <div class="modal-actions">
-          <button class="btn" id="cancelSettings" type="button">Отмена</button>
-          <button class="btn btn-primary" id="saveSettings" type="button">Сохранить</button>
+          <button class="btn" id="cancelProfile" type="button">Отмена</button>
+          <button class="btn btn-primary" id="saveProfile" type="button">Сохранить</button>
         </div>
       </div>
     </div>`;
 
-  const grid = byId('settingsAvatarGrid');
-  const preview = byId('settingsAvatarPreview');
-  const nameInput = byId<HTMLInputElement>('settingsNameInput');
-  const fileInput = byId<HTMLInputElement>('settingsAvatarFile');
-  const resetPhotoBtn = byId<HTMLButtonElement>('settingsAvatarReset');
+  const preview = byId('profileAvatarPreview');
+  const nameInput = byId<HTMLInputElement>('profileNameInput');
+  const fileInput = byId<HTMLInputElement>('profileAvatarFile');
+  const resetPhotoBtn = byId<HTMLButtonElement>('profileAvatarReset');
 
   const renderPreview = (): void => {
-    const chosen = avatarById(selectedAvatar);
-    preview.style.setProperty('--avatar-tone', chosen.tone);
+    preview.style.setProperty('--avatar-tone', rank.tone);
+    preview.style.setProperty('--rank-tone', rank.tone);
     preview.classList.toggle('has-photo', Boolean(pendingPhoto));
-    preview.innerHTML = pendingPhoto
+    const art = pendingPhoto
       ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />`
-      : `<span>${chosen.glyph}</span>`;
+      : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`;
+    preview.innerHTML = `${art}
+      <span class="settings-avatar-rank-badge" aria-hidden="true">
+        <img src="${rank.image}" alt="" draggable="false" />
+      </span>`;
     resetPhotoBtn.disabled = !pendingPhoto;
   };
 
-  grid.addEventListener('click', (event) => {
-    const target = (event.target as HTMLElement).closest('[data-settings-avatar]') as HTMLElement | null;
-    if (!target?.dataset.settingsAvatar) return;
-    selectedAvatar = target.dataset.settingsAvatar;
-    renderPreview();
-    for (const button of grid.querySelectorAll<HTMLElement>('[data-settings-avatar]')) {
-      const active = button.dataset.settingsAvatar === selectedAvatar;
-      button.classList.toggle('selected', active);
-      button.setAttribute('aria-pressed', String(active));
-    }
-  });
-
-  byId('settingsAvatarUpload').addEventListener('click', () => fileInput.click());
+  byId('profileAvatarUpload').addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
     fileInput.value = '';
@@ -1976,19 +2471,123 @@ function openSettingsModal(): void {
   resetPhotoBtn.addEventListener('click', () => {
     pendingPhoto = '';
     renderPreview();
+    Sound.thunk();
   });
 
   const close = (): void => closeModal();
-  byId('closeSettings').addEventListener('click', close);
-  byId('cancelSettings').addEventListener('click', close);
-  byId('saveSettings').addEventListener('click', () => {
+  byId('closeProfile').addEventListener('click', close);
+  byId('cancelProfile').addEventListener('click', close);
+  byId('saveProfile').addEventListener('click', () => {
     saveAvatarPhoto(pendingPhoto);
-    commitProfile(nameInput.value, selectedAvatar);
+    commitProfile(nameInput.value, selected);
     closeModal();
-    toast('Настройки сохранены.', 'success');
+    toast('Профиль сохранён.', 'success');
   });
-  byId('settingsModal').addEventListener('click', (event) => {
-    if ((event.target as HTMLElement).id === 'settingsModal') closeModal();
+  byId('profileModal').addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).id === 'profileModal') closeModal();
+  });
+}
+
+/** Game settings: audio, camera shake and developer tools. */
+function openGameSettingsModal(): void {
+  uiSound('open');
+  const currentMapName = mapOption(currentMap).name;
+  const toggleRow = (
+    key: keyof GameSettings,
+    title: string,
+    description: string,
+  ): string => `
+    <label class="setting-row">
+      <span class="setting-copy"><b>${title}</b><small>${description}</small></span>
+      <input type="checkbox" data-setting="${key}" ${gameSettings[key] ? 'checked' : ''} />
+      <span class="setting-switch" aria-hidden="true"><i></i></span>
+    </label>`;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="gameSettingsModal">
+      <div class="modal settings-modal game-settings-modal">
+        <header class="modal-head">
+          <h2>Настройки</h2>
+          <button class="menu-orb tiny" id="closeGameSettings" type="button" aria-label="Закрыть" title="Закрыть">
+            <span class="orb-glyph close" aria-hidden="true"></span>
+          </button>
+        </header>
+        <div class="settings-scroll">
+          <div class="settings-columns">
+            <section class="settings-column">
+              <div class="settings-section-head">
+                <h3>Звук</h3>
+                <small>музыка и эффекты</small>
+              </div>
+              <div class="settings-stack">
+                ${toggleRow('music', 'Музыка', 'Меню и боевая фаза')}
+                <label class="setting-row setting-row-volume">
+                  <span class="setting-copy"><b>Громкость музыки</b><small id="musicVolumeLabel">${Math.round(gameSettings.musicVolume * 100)}%</small></span>
+                  <input id="musicVolumeRange" class="setting-range" type="range" min="0" max="100" step="1" value="${Math.round(gameSettings.musicVolume * 100)}" />
+                </label>
+                ${toggleRow('unitSounds', 'Звуки юнитов', 'Атаки, способности и смерть бойцов')}
+                ${toggleRow('hoverSounds', 'Звуки наведения', 'Ховеры и нажатия на кнопки')}
+              </div>
+            </section>
+            <section class="settings-column">
+              <div class="settings-section-head"><h3>Камера и эффекты</h3></div>
+              <div class="settings-stack">
+                ${toggleRow('cameraShake', 'Тряска камеры', 'Отдача от мощных способностей в бою')}
+              </div>
+              <div class="settings-section-head settings-section-head-spaced"><h3>О игре</h3></div>
+              <div class="settings-meta">
+                <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
+                <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.1.0</b></div>
+              </div>
+            </section>
+            <section class="settings-column">
+              <div class="settings-section-head"><h3>Инструменты</h3></div>
+              <div class="settings-stack">
+                <a class="tool-card panel" href="/tools/map-lab/" target="_blank" rel="noreferrer">
+                  <span class="tool-icon map" aria-hidden="true"></span>
+                  <b>Map Lab ↗</b>
+                  <small>Редактор карт и окружения.</small>
+                </a>
+                <a class="tool-card panel" href="/tools/unit-lab/" target="_blank" rel="noreferrer">
+                  <span class="tool-icon unit" aria-hidden="true"></span>
+                  <b>Unit Lab ↗</b>
+                  <small>Бойцы, модели и характеристики.</small>
+                </a>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" id="doneGameSettings" type="button">Готово</button>
+        </div>
+      </div>
+    </div>`;
+
+  for (const input of modalRoot.querySelectorAll<HTMLInputElement>('[data-setting]')) {
+    input.addEventListener('change', () => {
+      const key = input.dataset.setting as keyof GameSettings | undefined;
+      if (!key) return;
+      gameSettings = { ...gameSettings, [key]: input.checked };
+      saveGameSettings();
+      applyGameSettings();
+    });
+  }
+
+  const volumeRange = modalRoot.querySelector<HTMLInputElement>('#musicVolumeRange');
+  const volumeLabel = modalRoot.querySelector<HTMLElement>('#musicVolumeLabel');
+  volumeRange?.addEventListener('input', () => {
+    const value = Math.min(100, Math.max(0, Number(volumeRange.value)));
+    gameSettings = { ...gameSettings, musicVolume: value / 100 };
+    if (volumeLabel) volumeLabel.textContent = `${Math.round(value)}%`;
+    saveGameSettings();
+    applyGameSettings();
+  });
+
+  const close = (): void => closeModal();
+  byId('closeGameSettings').addEventListener('click', close);
+  byId('doneGameSettings').addEventListener('click', close);
+  byId('gameSettingsModal').addEventListener('click', (event) => {
+    if ((event.target as HTMLElement).id === 'gameSettingsModal') closeModal();
   });
 }
 
@@ -2001,6 +2600,7 @@ function startQuickMatch(options: { maxPlayers?: number; preset?: 'tower' } = {}
 }
 
 function openModesModal(): void {
+  uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="modesModal">
       <div class="modal mode-modal">
@@ -2051,6 +2651,7 @@ function openModesModal(): void {
 }
 
 function openNetworkModal(): void {
+  uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="networkModal">
       <div class="modal network-modal">
@@ -2124,17 +2725,6 @@ function setupAuthListeners(): void {
     });
   }
 
-  authAvatarGrid.addEventListener('click', (event) => {
-    const target = (event.target as HTMLElement).closest('[data-auth-avatar]') as HTMLElement | null;
-    if (!target?.dataset.authAvatar) return;
-    pendingAuthAvatar = target.dataset.authAvatar;
-    for (const button of authAvatarGrid.querySelectorAll<HTMLElement>('[data-auth-avatar]')) {
-      const active = button.dataset.authAvatar === pendingAuthAvatar;
-      button.classList.toggle('selected', active);
-      button.setAttribute('aria-pressed', String(active));
-    }
-  });
-
   byId<HTMLFormElement>('authForm').addEventListener('submit', (event) => {
     event.preventDefault();
     const name = authNameInput.value.trim();
@@ -2158,7 +2748,7 @@ function setupAuthListeners(): void {
       authMessage.className = 'auth-message error';
       return;
     }
-    enterWithProfile(name, pendingAuthAvatar);
+    enterWithProfile(name, storedAvatarId());
   });
 
   authContinue.addEventListener('click', () => {
@@ -2173,24 +2763,249 @@ function showGameOver(
   totalPlayers: number,
   victory: boolean,
   reason?: 'surrender',
+  stats?: MatchStats | null,
 ): void {
-  if (gameOverShown) return;
-  gameOverShown = true;
-  const wasLoading = matchLoading;
-  cancelMatchLoading();
-  if (wasLoading) showScreen('game');
-  grantMatchXp(placement);
+  // The room update and the dedicated game_over message can arrive in either
+  // order. The first call grants XP; later calls simply enrich the recap.
+  const firstShow = !gameOverShown;
+  if (firstShow) {
+    gameOverShown = true;
+    uiSound('open');
+    const wasLoading = matchLoading;
+    cancelMatchLoading();
+    if (wasLoading) showScreen('game');
+  }
+
+  // Idle/empty matches must not become an XP farm: award progress only when
+  // the player actually fielded fighters in at least one resolved battle.
+  const played = stats ? stats.units.length > 0 : true;
+  const emptyMatch = firstShow && !played;
+  const gained = firstShow && played ? grantMatchXp(placement) : 0;
+  const xpNow = playerXp();
+  const level = Math.floor(xpNow / XP_PER_LEVEL) + 1;
+  const levelBefore = Math.floor(Math.max(0, xpNow - gained) / XP_PER_LEVEL) + 1;
+  const leveledUp = gained > 0 && level > levelBefore;
+
+  gameOverEmblem.dataset.tier =
+    victory ? 'gold' : placement === 2 ? 'silver' : placement === 3 ? 'bronze' : 'iron';
+  gameOverPlace.textContent = `#${placement}`;
+  gameOverKicker.textContent =
+    reason === 'surrender'
+      ? 'Досрочное завершение'
+      : victory
+        ? 'Победа на арене'
+        : placement <= 3
+          ? 'Пьедестал'
+          : 'Итоги матча';
+
   if (reason === 'surrender') {
     gameOverTitle.textContent = 'Вы сдались';
     gameOverText.textContent = `Матч завершён для вас. Итоговое место — ${placement} из ${totalPlayers}.`;
   } else {
-    gameOverTitle.textContent = victory ? 'Арена ваша' : 'Матч завершён';
+    gameOverTitle.textContent = victory
+      ? 'Арена ваша'
+      : placement <= 3
+        ? `Почётное ${placement} место`
+        : 'Матч завершён';
     gameOverText.textContent = victory
       ? `Первое место из ${totalPlayers}. Отряд выстоял, синергии сработали, арена покорена.`
       : `Вы заняли ${placement} место из ${totalPlayers}. Соберите новый отряд и попробуйте снова.`;
   }
-  gameOverEmblem.style.opacity = victory ? '1' : '0.55';
+
+  if (firstShow) {
+    renderGameOverXp(gained, level, levelBefore, leveledUp, xpNow, emptyMatch);
+  }
+  if (stats) {
+    renderGameOverStats(stats, placement, totalPlayers, victory, reason);
+  } else if (firstShow) {
+    renderGameOverStats(null, placement, totalPlayers, victory, reason);
+  }
   gameOver.classList.remove('hidden');
+}
+
+function matchGrade(score: number): 'S' | 'A' | 'B' | 'C' | 'D' {
+  if (score >= 820) return 'S';
+  if (score >= 680) return 'A';
+  if (score >= 540) return 'B';
+  if (score >= 380) return 'C';
+  return 'D';
+}
+
+function renderGameOverStats(
+  stats: MatchStats | null,
+  placement: number,
+  totalPlayers: number,
+  victory: boolean,
+  reason?: 'surrender',
+): void {
+  const rounds = stats?.rounds ?? 0;
+  const totalDamage = stats?.totalDamage ?? 0;
+  const totalDamageTaken = stats?.totalDamageTaken ?? 0;
+  const totalHealing = stats?.totalHealing ?? 0;
+  const totalKills = stats?.totalKills ?? 0;
+  const units = stats?.units ?? [];
+
+  // A light arena rating that rewards placement, damage, kills, healing and
+  // survival. It is deliberately readable rather than a strict ELO value.
+  const placementRatio = totalPlayers > 1 ? (totalPlayers - placement) / (totalPlayers - 1) : 1;
+  const score = Math.round(
+    Math.max(0, placementRatio) * 420 +
+      Math.min(260, totalDamage / 28) +
+      Math.min(120, totalHealing / 35) +
+      Math.min(120, totalKills * 7) +
+      Math.min(80, rounds * 6) +
+      (victory ? 80 : 0),
+  );
+  const grade = matchGrade(score);
+  gameOverGrade.dataset.grade = grade;
+  gameOverGradeValue.textContent = grade;
+  gameOverScore.textContent = `${score} очков`;
+
+  const summary = [
+    { label: 'раундов', value: rounds, glyph: '◈', tone: 'round' },
+    { label: 'урона нанесено', value: totalDamage, glyph: '⚔', tone: 'damage' },
+    { label: 'убийств', value: totalKills, glyph: '☠', tone: 'kills' },
+    { label: 'исцелено', value: totalHealing, glyph: '✚', tone: 'heal' },
+    { label: 'урона получено', value: totalDamageTaken, glyph: '⛨', tone: 'tank' },
+  ];
+  gameOverSummary.innerHTML = summary
+    .map(
+      (entry) => `
+        <div class="go-stat tone-${entry.tone}">
+          <span class="go-stat-glyph" aria-hidden="true">${entry.glyph}</span>
+          <div><b>${formatNumber(entry.value)}</b><small>${entry.label}</small></div>
+        </div>`,
+    )
+    .join('');
+
+  const badges: { label: string; tone: string; glyph: string }[] = [];
+  if (victory) badges.push({ label: 'Покоритель арены', tone: 'gold', glyph: '♛' });
+  if (placement > 1 && placement <= 3) {
+    badges.push({ label: `Топ-${placement}`, tone: 'silver', glyph: '✦' });
+  }
+  if (totalDamage >= 2000) badges.push({ label: 'Гроза арены', tone: 'damage', glyph: '⚔' });
+  if (totalKills >= 10) badges.push({ label: 'Мясник', tone: 'blood', glyph: '☠' });
+  else if (totalKills >= 5) badges.push({ label: 'Охотник за головами', tone: 'blood', glyph: '☠' });
+  if (totalHealing >= 300) badges.push({ label: 'Живой щит', tone: 'heal', glyph: '✚' });
+  if (rounds >= 8) badges.push({ label: 'Ветеран арены', tone: 'round', glyph: '◈' });
+  if (units.some((unit) => unit.damageTaken >= 1200)) {
+    badges.push({ label: 'Несокрушимый', tone: 'tank', glyph: '⛨' });
+  }
+  if (reason === 'surrender') badges.push({ label: 'Досрочный выход', tone: 'iron', glyph: '✕' });
+  if (badges.length === 0) badges.push({ label: 'Участник арены', tone: 'iron', glyph: '✦' });
+  gameOverBadges.innerHTML = badges
+    .slice(0, 6)
+    .map(
+      (badge) =>
+        `<span class="go-badge tone-${badge.tone}"><i aria-hidden="true">${badge.glyph}</i>${escapeHtml(badge.label)}</span>`,
+    )
+    .join('');
+
+  const mvp = units.find((unit) => unit.uid === stats?.mvpUid) ?? units[0];
+  if (mvp) {
+    const def = getUnitDef(mvp.defId);
+    gameOverMvp.classList.remove('hidden');
+    gameOverMvp.innerHTML = `
+      <span class="go-mvp-crown" aria-hidden="true">♛</span>
+      <div class="go-mvp-copy"><small>Герой матча</small><b>${escapeHtml(def.name)} ${mvp.star > 1 ? stars(mvp.star) : ''}</b></div>
+      <div class="go-mvp-numbers"><b>${formatNumber(mvp.damageDealt)}</b><small>урона · ${mvp.kills} убийств</small></div>`;
+  } else {
+    gameOverMvp.classList.add('hidden');
+    gameOverMvp.innerHTML = '';
+  }
+
+  gameOverUnitCount.textContent =
+    units.length > 0 ? `${units.length} ${fighterWord(units.length)}` : 'нет данных';
+  if (units.length === 0) {
+    gameOverUnits.innerHTML = `
+      <div class="go-empty">
+        <span aria-hidden="true">◈</span>
+        <b>Статистика пока пуста</b>
+        <small>Бойцы не успели выйти на арену. Соберите отряд и начните новый матч.</small>
+      </div>`;
+    return;
+  }
+
+  const maxDamage = Math.max(1, ...units.map((unit) => unit.damageDealt));
+  gameOverUnits.innerHTML = units
+    .map((unit, index) => {
+      const def = getUnitDef(unit.defId);
+      const isMvp = unit.uid === stats?.mvpUid;
+      const percent = Math.max(2, (unit.damageDealt / maxDamage) * 100);
+      return `
+        <div class="go-unit ${isMvp ? 'is-mvp' : ''}">
+          <span class="go-unit-rank">${index + 1}</span>
+          <span class="go-unit-icon race-${def.race}" title="${escapeHtml(RACE_NAMES[def.race])}">${traitIcon(def.race)}</span>
+          <div class="go-unit-main">
+            <div class="go-unit-line">
+              <b>${escapeHtml(def.name)}</b>
+              <span class="go-unit-stars">${unit.star > 1 ? stars(unit.star) : ''}</span>
+              ${isMvp ? '<span class="go-mvp-chip">MVP</span>' : ''}
+            </div>
+            <div class="go-unit-meta">${escapeHtml(RACE_NAMES[def.race])} · ${escapeHtml(CLASS_NAMES[def.unitClass])} · ${unit.rounds} ${battleWord(unit.rounds)}</div>
+            <div class="go-unit-bar"><i style="width:${percent.toFixed(1)}%"></i></div>
+          </div>
+          <div class="go-unit-numbers">
+            <span><b>${formatNumber(unit.damageDealt)}</b><small>урон</small></span>
+            <span><b>${unit.kills}</b><small>убийства</small></span>
+            <span><b>${formatNumber(unit.healingDone)}</b><small>лечение</small></span>
+            <span><b>${formatNumber(unit.damageTaken)}</b><small>получено</small></span>
+          </div>
+        </div>`;
+    })
+    .join('');
+}
+
+function battleWord(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'бой';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'боя';
+  return 'боёв';
+}
+
+function fighterWord(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'боец';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'бойца';
+  return 'бойцов';
+}
+
+function renderGameOverXp(
+  gained: number,
+  level: number,
+  levelBefore: number,
+  leveledUp: boolean,
+  xpNow: number,
+  emptyMatch = false,
+): void {
+  const percent = Math.max(0, Math.min(100, xpNow % XP_PER_LEVEL));
+  const rank = rankForLevel(level);
+  const rankBefore = rankForLevel(levelBefore);
+  const rankUp = gained > 0 && rank.id !== rankBefore.id;
+  const nextRank = nextRankFor(rank);
+  const rankNote = nextRank
+    ? ` · до ${nextRank.id} · ${nextRank.name}: ${Math.max(0, nextRank.minLevel - level)} ур.`
+    : ' · высший ранг';
+  const headline = emptyMatch
+    ? 'Без опыта'
+    : rankUp
+      ? `Ранг ${rank.id} · ${rank.name}`
+      : leveledUp
+        ? 'Новый уровень!'
+        : `+${gained} XP`;
+  const note = emptyMatch
+    ? `Уровень ${level} · пустой матч — опыт не начислен`
+    : `Уровень ${level}${leveledUp ? ` · был ${levelBefore}` : ''}${rankNote}`;
+  gameOverXp.style.setProperty('--rank-tone', rank.tone);
+  gameOverXp.innerHTML = `
+    <div class="go-xp-copy">
+      <span>Опыт профиля <em class="go-xp-rank">${rank.id} · ${rank.name}</em></span>
+      <b>${headline}</b>
+      <small>${note}</small>
+    </div>
+    <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>`;
 }
 
 function showTooltip(defId: string, star: number, x: number, y: number): void {
@@ -2222,9 +3037,14 @@ function showPlayerTooltip(playerId: string, x: number, y: number): void {
   lastTooltipDef = null;
   lastTooltipPlayer = player.id;
 
+  const isSelf = player.id === room.selfId;
+  const photo = isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null;
+  const displayRank = playerRankFor(player, isSelf);
+  const avatar = photo
+    ? `<span class="tip-avatar has-photo"><img src="${photo}" alt="" decoding="async" /></span>`
+    : `<span class="tip-avatar" style="--rank-tone:${displayRank.tone}"><img class="tip-rank-avatar" src="${displayRank.image}" alt="" draggable="false" /></span>`;
+
   const grouped = new Map<string, { count: number; topStar: number; cost: number }>();
-  const races = new Map<string, { name: string; count: number }>();
-  const classes = new Map<string, { name: string; count: number }>();
   for (const unit of player.board) {
     const def = getUnitDef(unit.defId);
     const group = grouped.get(unit.defId);
@@ -2234,53 +3054,79 @@ function showPlayerTooltip(playerId: string, x: number, y: number): void {
     } else {
       grouped.set(unit.defId, { count: 1, topStar: unit.star, cost: def.cost });
     }
-    const race = races.get(def.race);
-    if (race) race.count += 1;
-    else races.set(def.race, { name: RACE_NAMES[def.race], count: 1 });
-    const unitClass = classes.get(def.unitClass);
-    if (unitClass) unitClass.count += 1;
-    else classes.set(def.unitClass, { name: CLASS_NAMES[def.unitClass], count: 1 });
   }
 
-  const unitRows = [...grouped.entries()]
-    .sort((a, b) => b[1].cost - a[1].cost || b[1].count - a[1].count)
+  const sortedUnits = [...grouped.entries()].sort(
+    (a, b) => b[1].cost - a[1].cost || b[1].topStar - a[1].topStar || b[1].count - a[1].count,
+  );
+  const maxRows = 8;
+  const visibleUnits = sortedUnits.slice(0, maxRows);
+  const hiddenCount = sortedUnits.length - visibleUnits.length;
+  const unitRows = visibleUnits
     .map(([defId, info]) => {
       const def = getUnitDef(defId);
-      const starText = info.topStar > 1 ? ` <span class="tip-unit-stars">${stars(info.topStar)}</span>` : '';
+      const starText = info.topStar > 1 ? `<span class="tip-unit-stars">${stars(info.topStar)}</span>` : '';
       return `
         <div class="tip-unit-row">
-          <span>${escapeHtml(def.name)}${starText}</span>
+          <span class="tip-unit-class cost-${def.cost}" title="${escapeHtml(CLASS_NAMES[def.unitClass])}">${traitIcon(def.unitClass)}</span>
+          <span class="tip-unit-name">${escapeHtml(def.name)}${starText}</span>
           <span class="tip-unit-count">×${info.count}</span>
         </div>`;
     })
     .join('');
-  const formatGroup = (groups: Map<string, { name: string; count: number }>) =>
-    [...groups.values()]
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .map((entry) => `${escapeHtml(entry.name)} ${entry.count}`)
-      .join(' · ');
-  const raceText = formatGroup(races);
-  const classText = formatGroup(classes);
-  const place = player.placement ? ` · место ${player.placement}` : '';
-  const status = player.alive ? '' : ' · выбыл';
+  const moreRow = hiddenCount > 0 ? `<div class="tip-more">ещё ${hiddenCount}</div>` : '';
+
+  const activeSynergies = (player.synergies ?? [])
+    .filter((s) => s.active)
+    .sort((a, b) => b.tier - a.tier || b.count - a.count || a.name.localeCompare(b.name));
+  const synergyChips = activeSynergies.length
+    ? `<div class="tip-synergies">${activeSynergies
+        .map(
+          (s) =>
+            `<span class="tip-syn-chip ${s.group} tier-${s.tier}" title="${escapeHtml(s.name)}: ${s.count}">${traitIcon(s.key)}<b>${s.count}</b></span>`,
+        )
+        .join('')}</div>`
+    : '';
+
+  const place = player.placement ? `#${player.placement}` : '';
   const streakText =
     player.streak > 0
-      ? ` · серия ${player.streak}`
+      ? `<span class="tip-streak hot">▲ ${player.streak}</span>`
       : player.streak < 0
-        ? ` · поражений ${Math.abs(player.streak)}`
+        ? `<span class="tip-streak cold">▼ ${Math.abs(player.streak)}</span>`
         : '';
+  const statusText = player.alive
+    ? `<span class="tip-lives">${player.lives} ${livesWord(player.lives)}</span>`
+    : '<span class="tip-dead">Выбыл</span>';
+  const metaParts = [
+    streakText,
+    !player.alive && player.placement ? `<span class="tip-place">Место ${player.placement}</span>` : '',
+  ].filter(Boolean);
+  const metaRow = metaParts.length ? `<div class="tip-player-meta">${metaParts.join('')}</div>` : '';
 
   tooltip.classList.add('player-tip');
   tooltip.innerHTML = `
     <div class="tip-player-head">
-      <div class="tip-name">${escapeHtml(player.name)}${player.isBot ? ' · ИИ' : ''}</div>
-      <div class="tip-lives">${player.lives} ${livesWord(player.lives)}</div>
+      ${avatar}
+      <div class="tip-player-id">
+        <div class="tip-player-name-row">
+          <span class="tip-name">${escapeHtml(player.name)}</span>
+          ${player.isBot ? '<span class="tip-bot">ИИ</span>' : ''}
+          ${statusText}
+        </div>
+        <div class="tip-player-rank" style="--rank-tone:${displayRank.tone}">
+          <img class="tip-rank-mark" src="${displayRank.image}" alt="" draggable="false" />
+          <span class="tip-rank-name">${displayRank.id} · ${escapeHtml(displayRank.name)}</span>
+          <i>·</i>
+          <span>ур. ${player.level}</span>
+          ${place ? `<i>·</i><span>${place}</span>` : ''}
+        </div>
+        ${metaRow}
+      </div>
     </div>
-    <div class="tip-meta">lvl. ${player.level}${place}${streakText}${status}</div>
-    <div class="tip-comp-title">Состав · ${player.board.length}</div>
-    <div class="tip-units">${unitRows || '<div class="tip-empty">Поле пустое</div>'}</div>
-    <div class="tip-synergy-row"><span>Расы</span><b>${raceText || '—'}</b></div>
-    <div class="tip-synergy-row"><span>Классы</span><b>${classText || '—'}</b></div>`;
+    <div class="tip-comp-title"><span>Состав</span><b>${player.board.length}</b></div>
+    <div class="tip-units">${unitRows || '<div class="tip-empty">Поле пустое</div>'}${moreRow}</div>
+    ${synergyChips}`;
   tooltip.classList.remove('hidden');
   positionTooltip(x, y);
 }
@@ -2357,11 +3203,49 @@ document.addEventListener('click', (event) => {
   showScreen(screen);
 });
 
-byId('menuProfileBtn').addEventListener('click', openSettingsModal);
+byId('menuProfileBtn').addEventListener('click', openProfileModal);
+byId('menuSettingsBtn').addEventListener('click', openGameSettingsModal);
 byId('menuModesBtn').addEventListener('click', openModesModal);
 byId('menuNetworkBtn').addEventListener('click', openNetworkModal);
 byId('menuShopBtn').addEventListener('click', () => toast('Магазин появится в следующем обновлении.'));
 byId('menuInventoryBtn').addEventListener('click', () => toast('Инвентарь появится в следующем обновлении.'));
+document.addEventListener('click', (event) => {
+  const toggle = (event.target as HTMLElement).closest('#soundToggle, [data-sound-toggle]');
+  if (toggle) {
+    toggleSoundMuted();
+    return;
+  }
+  const target = event.target as HTMLElement | null;
+  const semantic = target?.closest?.(
+    '#xpBtn, #rerollBtn, #lockBtn, #shopToggleBtn, #shopCloseBtn, [data-buy], [data-selected-action="sell"], [data-selected-action="bench"]',
+  );
+  if (semantic) return;
+  const control = target?.closest?.(
+    'button:not(:disabled), [role="button"], a.btn, .btn, input[type="checkbox"], input[type="radio"], select, .map-card, .auth-tab, .setting-row, .mode-card, .network-tile, .bench-card, .unit-card',
+  );
+  if (control) uiBlip();
+}, { capture: true });
+
+let lastHoverSoundAt = 0;
+document.addEventListener('pointerover', (event) => {
+  if (!gameSettings.hoverSounds || Sound.isMuted()) return;
+  const target = event.target as HTMLElement | null;
+  const control = target?.closest?.(
+    'button:not(:disabled), [role="button"], a.btn, .btn, .map-card, .bench-card, .unit-card, .shop-card, .mode-card, .network-tile, .setting-row, .menu-orb, .play-orb, .profile-block, .lobby-row, .player-slot, .auth-tab',
+  ) as HTMLElement | null;
+  if (!control) return;
+  const from = event.relatedTarget as Node | null;
+  if (from && control.contains(from)) return;
+  const now = performance.now();
+  if (now - lastHoverSoundAt < 70) return;
+  lastHoverSoundAt = now;
+  Sound.hover();
+}, { capture: true });
+
+document.addEventListener('input', (event) => {
+  const target = event.target as HTMLInputElement | null;
+  if (target?.matches?.('input[type="range"]')) Sound.tick();
+}, { capture: true });
 
 byId('quickPlay').addEventListener('click', () => startQuickMatch({ maxPlayers: 6 }));
 
@@ -2466,7 +3350,10 @@ byId('spectatorLeave').addEventListener('click', () => {
 rulesBtn.addEventListener('click', openRulesModal);
 surrenderBtn.addEventListener('click', openSurrenderModal);
 
-xpBtn.addEventListener('click', () => net.send({ type: 'buy_xp' }));
+xpBtn.addEventListener('click', () => {
+  uiSound('xp');
+  net.send({ type: 'buy_xp' });
+});
 const xpArea = xpBtn.parentElement;
 xpArea?.addEventListener('pointermove', (event) => {
   const overButton = pointInRect(xpBtn, event.clientX, event.clientY);
@@ -2474,12 +3361,19 @@ xpArea?.addEventListener('pointermove', (event) => {
   setXpHover(overButton || overMeter);
 });
 xpArea?.addEventListener('pointerleave', () => setXpHover(false));
-byId('rerollBtn').addEventListener('click', () => net.send({ type: 'reroll' }));
-byId('lockBtn').addEventListener('click', () => net.send({ type: 'toggle_lock' }));
+byId('rerollBtn').addEventListener('click', () => {
+  uiSound('reroll');
+  net.send({ type: 'reroll' });
+});
+byId('lockBtn').addEventListener('click', () => {
+  uiSound('lock');
+  net.send({ type: 'toggle_lock' });
+});
 
 shopCards.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest('[data-buy]') as HTMLElement | null;
   if (!target) return;
+  uiSound('buy');
   net.send({ type: 'buy_unit', index: Number(target.dataset.buy) });
   hideTooltip();
 });
@@ -2493,6 +3387,7 @@ benchCards.addEventListener('click', (event) => {
   if (!target) return;
   const uid = target.dataset.benchUid ?? null;
   selectedUid = selectedUid === uid ? null : uid;
+  uiSound('select');
   refreshSelection();
 });
 
@@ -2501,10 +3396,12 @@ selectedPanel.addEventListener('click', (event) => {
   if (!target || !selectedUid) return;
   const action = target.dataset.selectedAction;
   if (action === 'bench') {
+    uiSound('place');
     net.send({ type: 'move_unit', uid: selectedUid, to: { type: 'bench' } });
     selectedUid = null;
     refreshSelection();
   } else if (action === 'sell') {
+    uiSound('sell');
     net.send({ type: 'sell_unit', uid: selectedUid });
     selectedUid = null;
     refreshSelection();
@@ -2563,6 +3460,7 @@ document.addEventListener('keydown', (event) => {
     const buy = byId<HTMLButtonElement>('xpBtn');
     if (!buy.disabled) {
       event.preventDefault();
+      uiSound('xp');
       net.send({ type: 'buy_xp' });
     }
   }
@@ -2613,6 +3511,7 @@ async function boot(): Promise<void> {
   syncMapLabels();
   syncNameLabels();
   syncAvatarUI();
+  syncSoundToggles();
   setupAuth();
   setupAuthListeners();
   menuBackdrop = new MenuBackdrop(menuCanvas, currentMap, getCustomMap(currentMap));

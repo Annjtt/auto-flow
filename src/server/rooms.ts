@@ -40,10 +40,23 @@ interface Room {
   finishedAt: number | null;
 }
 
-const BOT_NAMES = [
+/** Bots with official portraits — quick matches draw opponents from this pool first. */
+const BOT_MAIN_POOL = [
   'Морн', 'Ксил', 'Ржавый', 'Игнис', 'Селена', 'Гром', 'Векс', 'Тень',
+];
+/** Bots without portraits yet; used only when a table needs more than the main pool. */
+const BOT_RESERVE_POOL = [
   'Уголёк', 'Мира', 'Клык', 'Сайрус', 'Пепел', 'Нокс', 'Терн', 'Астра',
 ];
+
+function shuffle<T>(list: readonly T[]): T[] {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -432,11 +445,11 @@ export class RoomManager {
           const target = this.sessions.get(playerId);
           if (target) this.send(target, { type: 'battle', battle: snapshot });
         },
-        gameOver: (playerId, placement, totalPlayers, victory) => {
+        gameOver: (playerId, placement, totalPlayers, victory, stats) => {
           roomRef.finishedAt = Date.now();
           const target = this.sessions.get(playerId);
           if (target && target.roomCode === roomRef.code) {
-            this.send(target, { type: 'game_over', placement, totalPlayers, victory });
+            this.send(target, { type: 'game_over', placement, totalPlayers, victory, stats });
           }
         },
         toast: (playerId, text) => {
@@ -452,7 +465,11 @@ export class RoomManager {
 
   private fillBots(room: Room): void {
     const usedNames = new Set(room.seats.map((s) => s.name));
-    const available = BOT_NAMES.filter((name) => !usedNames.has(name));
+    // Shuffle both pools so every 1x6 / 1x8 match gets a fresh opponent set.
+    // Portrait bots come first; the reserve pool is only a fallback.
+    const available = [...shuffle(BOT_MAIN_POOL), ...shuffle(BOT_RESERVE_POOL)].filter(
+      (name) => !usedNames.has(name),
+    );
     while (room.seats.length < room.settings.maxPlayers) {
       const name = available.shift() ?? `Бот ${room.seats.length + 1}`;
       room.seats.push({

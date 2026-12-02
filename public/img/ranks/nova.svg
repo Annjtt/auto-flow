@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="E Nova">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#63d4e6" stop-opacity=".36"/>
+      <stop offset=".58" stop-color="#0b1d24"/>
+      <stop offset="1" stop-color="#05070b"/>
+    </radialGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#eaffff"/>
+      <stop offset=".42" stop-color="#9bedf6"/>
+      <stop offset=".76" stop-color="#63d4e6"/>
+      <stop offset="1" stop-color="#216d7c"/>
+    </linearGradient>
+    <filter id="glow" x="-70%" y="-70%" width="240%" height="240%">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <circle cx="64" cy="64" r="62" fill="#05070b"/>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)" stroke="#63d4e6" stroke-opacity=".55" stroke-width="2"/>
+  <circle cx="64" cy="64" r="51" fill="none" stroke="#63d4e6" stroke-opacity=".2" stroke-width="1" stroke-dasharray="2 5"/>
+  <g filter="url(#glow)">
+    <ellipse cx="64" cy="64" rx="43" ry="17" fill="none" stroke="#63d4e6" stroke-opacity=".45" stroke-width="1.4" transform="rotate(-24 64 64)"/>
+    <ellipse cx="64" cy="64" rx="43" ry="17" fill="none" stroke="#9bedf6" stroke-opacity=".25" stroke-width="1" transform="rotate(52 64 64)"/>
+    <path d="M64 18l9 28 28 9-28 9-9 28-9-28-28-9 28-9z" fill="url(#star)" stroke="#eaffff" stroke-opacity=".5" stroke-width=".8"/>
+    <path d="M64 34l5 19 19 5-19 5-5 19-5-19-19-5 19-5z" fill="#eaffff" opacity=".42" transform="rotate(45 64 64)"/>
+    <circle cx="64" cy="64" r="7" fill="#f4ffff"/>
+    <circle cx="64" cy="64" r="12" fill="none" stroke="#eaffff" stroke-opacity=".45" stroke-width="1"/>
+    <circle cx="98" cy="39" r="2.6" fill="#9bedf6"/>
+    <circle cx="30" cy="84" r="2" fill="#9bedf6" opacity=".8"/>
+  </g>
+</svg>

@@ -127,6 +127,8 @@ export interface SelfView {
   lastDamageDealt: number;
   /** Gold awarded for the round (base + interest + streak + win bonuses). */
   lastGoldEarned: number;
+  /** Aggregated combat statistics, available once the match is finished. */
+  matchStats: MatchStats | null;
 }
 
 export interface RoomView {
@@ -207,6 +209,34 @@ export interface BattleSnapshot {
   result?: 'win' | 'loss' | 'draw';
 }
 
+/** Combat contribution of one unit across every battle it fought. */
+export interface UnitMatchStats {
+  uid: string;
+  defId: string;
+  star: number;
+  damageDealt: number;
+  damageTaken: number;
+  healingDone: number;
+  kills: number;
+  casts: number;
+  /** Number of battles this unit participated in. */
+  rounds: number;
+  /** Whether the unit was still standing in its last battle. */
+  survived: boolean;
+}
+
+/** End-of-match recap used by the results screen. */
+export interface MatchStats {
+  /** Rounds the player actually played (or survived). */
+  rounds: number;
+  totalDamage: number;
+  totalDamageTaken: number;
+  totalHealing: number;
+  totalKills: number;
+  units: UnitMatchStats[];
+  mvpUid: string | null;
+}
+
 export type ClientMessage =
   | { type: 'auth'; name: string; token?: string }
   | { type: 'set_name'; name: string }
@@ -237,7 +267,13 @@ export type ServerMessage =
   | { type: 'toast'; message: string }
   | { type: 'error'; message: string }
   | { type: 'left' }
-  | { type: 'game_over'; placement: number; totalPlayers: number; victory: boolean };
+  | {
+      type: 'game_over';
+      placement: number;
+      totalPlayers: number;
+      victory: boolean;
+      stats: MatchStats;
+    };
 
 export const BOARD_WIDTH = 8;
 export const BOARD_HEIGHT = 8;

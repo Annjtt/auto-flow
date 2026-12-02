@@ -14,7 +14,7 @@
   --muted: #97a1b5;
   --line: rgba(227, 185, 100, 0.28);
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
-  --font-display: 'Unbounded', 'Onest', 'Segoe UI', Tahoma, sans-serif;
+  --font-display: 'Bounded', 'Onest', 'Segoe UI', Tahoma, sans-serif;
   --font-text-onest: 'Onest', 'Segoe UI', Tahoma, sans-serif;
   --font-text-golos: 'Golos Text', 'Segoe UI', Tahoma, sans-serif;
   --font-text-inter: 'Inter', 'Segoe UI', Tahoma, sans-serif;
@@ -2823,24 +2823,84 @@ body.dragging-unit * {
 }
 
 .tooltip.player-tip {
-  width: 300px;
+  width: 296px;
+  padding: 11px 12px;
+  background:
+    linear-gradient(180deg, rgba(227, 185, 100, 0.08), transparent 72px),
+    rgba(7, 12, 22, 0.97);
+  border-color: rgba(227, 185, 100, 0.34);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .tooltip.player-tip .tip-player-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 10px;
 }
 
-.tooltip.player-tip .tip-player-head .tip-name {
+.tooltip.player-tip .tip-avatar {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--rank-tone, #e3b964) 45%, rgba(255, 255, 255, 0.14));
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.12), transparent 55%),
+    linear-gradient(155deg, #2b303b, #12151b);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px rgba(227, 185, 100, 0.08), 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.tooltip.player-tip .tip-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tooltip.player-tip .tip-avatar .tip-rank-avatar {
+  width: 86%;
+  height: 86%;
+  object-fit: contain;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--rank-tone, #e3b964) 45%, transparent));
+}
+
+.tooltip.player-tip .tip-player-id {
+  min-width: 0;
+  flex: 1;
+}
+
+.tooltip.player-tip .tip-player-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tooltip.player-tip .tip-player-name-row .tip-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.tooltip.player-tip .tip-bot {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(160, 200, 255, 0.22);
+  color: #9cc2f0;
+  font-size: 7px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .tooltip.player-tip .tip-lives {
+  margin-left: auto;
   flex: 0 0 auto;
   color: #b9e6c5;
   font-size: 10px;
@@ -2848,9 +2908,65 @@ body.dragging-unit * {
   white-space: nowrap;
 }
 
+.tooltip.player-tip .tip-dead {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: #9aa5b5;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tooltip.player-tip .tip-player-rank {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 3px;
+  color: #c9d5e5;
+  font-size: 10px;
+}
+
+.tooltip.player-tip .tip-rank-mark {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  object-fit: contain;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--rank-tone, #e3b964) 40%, transparent));
+}
+
+.tooltip.player-tip .tip-rank-name {
+  color: color-mix(in srgb, var(--rank-tone, #e3b964) 72%, #e9eef7);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tooltip.player-tip .tip-player-rank i,
+.tooltip.player-tip .tip-player-meta i {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.28);
+}
+
+.tooltip.player-tip .tip-player-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 14px;
+  margin-top: 2px;
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.tooltip.player-tip .tip-streak.hot { color: #ffb066; font-weight: 600; }
+.tooltip.player-tip .tip-streak.cold { color: #7fa9d8; font-weight: 600; }
+.tooltip.player-tip .tip-place { color: #aebbd0; }
+
 .tooltip.player-tip .tip-comp-title {
-  margin-top: 8px;
-  padding-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 9px;
+  padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--gold);
   font-size: 8px;
@@ -2858,64 +2974,109 @@ body.dragging-unit * {
   text-transform: uppercase;
 }
 
+.tooltip.player-tip .tip-comp-title b {
+  color: #d9e4f2;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
 .tooltip.player-tip .tip-units {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px 12px;
-  margin: 7px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 7px 0 0;
 }
 
 .tooltip.player-tip .tip-unit-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 6px;
   min-width: 0;
   color: #cad5e7;
   font-size: 10px;
 }
 
-.tooltip.player-tip .tip-unit-row > span:first-child {
+.tooltip.player-tip .tip-unit-class {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #cfd9e7;
+}
+
+.tooltip.player-tip .tip-unit-class .trait-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.tooltip.player-tip .tip-unit-class.cost-1 { color: #aeb9c8; }
+.tooltip.player-tip .tip-unit-class.cost-2 { color: #8fd0a6; }
+.tooltip.player-tip .tip-unit-class.cost-3 { color: #8cc2ff; }
+.tooltip.player-tip .tip-unit-class.cost-4 { color: #c9a0ff; }
+.tooltip.player-tip .tip-unit-class.cost-5 { color: #ffcf7a; }
+
+.tooltip.player-tip .tip-unit-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .tooltip.player-tip .tip-unit-stars {
+  margin-left: 3px;
   color: var(--gold);
   font-size: 8px;
   letter-spacing: 1px;
 }
 
 .tooltip.player-tip .tip-unit-count {
-  flex: 0 0 auto;
   color: var(--muted);
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
 }
 
-.tooltip.player-tip .tip-synergy-row {
+.tooltip.player-tip .tip-more {
+  color: var(--muted);
+  font-size: 9px;
+  padding-left: 24px;
+}
+
+.tooltip.player-tip .tip-synergies {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  color: #9fb0c8;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tooltip.player-tip .tip-syn-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 4px;
+  border-radius: 999px;
+  background: rgba(227, 185, 100, 0.08);
+  border: 1px solid rgba(227, 185, 100, 0.18);
+  color: #e8dcc1;
   font-size: 9px;
+  line-height: 1;
 }
 
-.tooltip.player-tip .tip-synergy-row span {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 8px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.tooltip.player-tip .tip-syn-chip .trait-icon {
+  width: 11px;
+  height: 11px;
 }
 
-.tooltip.player-tip .tip-synergy-row b {
-  font-weight: 400;
-  text-align: right;
+.tooltip.player-tip .tip-syn-chip b {
+  font-weight: 700;
+  color: var(--gold-bright);
+  font-variant-numeric: tabular-nums;
 }
 
 .tooltip.player-tip .tip-empty {
