@@ -8,13 +8,24 @@ export class Net {
   private reconnectTimer: number | null = null;
   private manualClose = false;
   private name = 'Странник';
+  private profileLevel = 1;
   playerId = '';
-  token = localStorage.getItem('autoflow.token') ?? '';
+  token = (() => {
+    try {
+      const legacy = localStorage.getItem('autoflow.token');
+      const current = localStorage.getItem('afterchess.token');
+      if (current === null && legacy !== null) localStorage.setItem('afterchess.token', legacy);
+      return localStorage.getItem('afterchess.token') ?? '';
+    } catch {
+      return '';
+    }
+  })();
   onStatus: StatusHandler = () => {};
   onMessage: MessageHandler = () => {};
 
-  connect(name: string): void {
+  connect(name: string, profileLevel?: number): void {
     this.name = name;
+    if (typeof profileLevel === 'number' && profileLevel > 0) this.profileLevel = Math.floor(profileLevel);
     this.manualClose = false;
     this.open();
   }
@@ -27,7 +38,7 @@ export class Net {
     this.ws = socket;
     socket.addEventListener('open', () => {
       this.onStatus('online');
-      this.send({ type: 'auth', name: this.name, token: this.token || undefined });
+      this.send({ type: 'auth', name: this.name, token: this.token || undefined, profileLevel: this.profileLevel });
     });
     socket.addEventListener('message', (event) => {
       let message: ServerMessage;
@@ -39,7 +50,7 @@ export class Net {
       if (message.type === 'auth') {
         this.playerId = message.playerId;
         this.token = message.token;
-        localStorage.setItem('autoflow.token', message.token);
+        localStorage.setItem('afterchess.token', message.token);
       }
       this.onMessage(message);
     });
@@ -66,6 +77,11 @@ export class Net {
 
   setName(name: string): void {
     this.name = name;
+  }
+
+  setProfileLevel(level: number): void {
+    if (!Number.isFinite(level) || level <= 0) return;
+    this.profileLevel = Math.floor(level);
   }
 
   disconnect(): void {

@@ -1,5 +1,6 @@
 import { getUnitDef } from '../shared/content';
 import * as Sound from './sound.js';
+import * as UnitSound from './unitSound.js';
 import {
   BENCH_SIZE,
   CLASS_NAMES,
@@ -100,12 +101,12 @@ function mergeCustomMapOptions(): void {
 }
 
 function loadMap(): MapId {
-  const stored = localStorage.getItem('autoflow.map');
+  const stored = localStorage.getItem('afterchess.map');
   return stored && MAP_OPTIONS.some((entry) => entry.id === stored) ? stored : 'jaddy';
 }
 
 function storedMapId(): string | null {
-  return localStorage.getItem('autoflow.map');
+  return localStorage.getItem('afterchess.map');
 }
 
 function mapOption(id: MapId): MapOption {
@@ -134,6 +135,26 @@ interface LocalProfile {
   avatar: string;
 }
 
+function migrateLegacyLocalStorage(): void {
+  try {
+    const toCopy: Array<[string, string]> = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith('autoflow.')) continue;
+      const next = `afterchess.${key.slice('autoflow.'.length)}`;
+      if (localStorage.getItem(next) === null) toCopy.push([key, next]);
+    }
+    for (const [oldKey, newKey] of toCopy) {
+      const value = localStorage.getItem(oldKey);
+      if (value !== null) localStorage.setItem(newKey, value);
+    }
+  } catch {
+    // Ignore storage access errors (private mode, quota, etc.).
+  }
+}
+
+migrateLegacyLocalStorage();
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -146,30 +167,44 @@ function readJson<T>(key: string, fallback: T): T {
 interface GameSettings {
   music: boolean;
   musicVolume: number;
-  unitSounds: boolean;
+  uiSounds: boolean;
+  uiVolume: number;
   hoverSounds: boolean;
+  hoverVolume: number;
+  unitSounds: boolean;
+  unitVolume: number;
   cameraShake: boolean;
 }
 
-const GAME_SETTINGS_KEY = 'autoflow.settings';
+const GAME_SETTINGS_KEY = 'afterchess.settings';
 const DEFAULT_GAME_SETTINGS: GameSettings = {
   music: true,
   musicVolume: 0.35,
-  unitSounds: true,
+  uiSounds: true,
+  uiVolume: 0.8,
   hoverSounds: true,
+  hoverVolume: 0.6,
+  unitSounds: true,
+  unitVolume: 0.8,
   cameraShake: true,
 };
 
+function clampVolume(value: unknown, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+}
+
 function loadGameSettings(): GameSettings {
   const stored = readJson<Partial<GameSettings> | null>(GAME_SETTINGS_KEY, null);
-  const rawVolume = Number(stored?.musicVolume);
   return {
     music: stored?.music ?? DEFAULT_GAME_SETTINGS.music,
-    musicVolume: Number.isFinite(rawVolume)
-      ? Math.min(1, Math.max(0, rawVolume))
-      : DEFAULT_GAME_SETTINGS.musicVolume,
-    unitSounds: stored?.unitSounds ?? DEFAULT_GAME_SETTINGS.unitSounds,
+    musicVolume: clampVolume(stored?.musicVolume, DEFAULT_GAME_SETTINGS.musicVolume),
+    uiSounds: stored?.uiSounds ?? DEFAULT_GAME_SETTINGS.uiSounds,
+    uiVolume: clampVolume(stored?.uiVolume, DEFAULT_GAME_SETTINGS.uiVolume),
     hoverSounds: stored?.hoverSounds ?? DEFAULT_GAME_SETTINGS.hoverSounds,
+    hoverVolume: clampVolume(stored?.hoverVolume, DEFAULT_GAME_SETTINGS.hoverVolume),
+    unitSounds: stored?.unitSounds ?? DEFAULT_GAME_SETTINGS.unitSounds,
+    unitVolume: clampVolume(stored?.unitVolume, DEFAULT_GAME_SETTINGS.unitVolume),
     cameraShake: stored?.cameraShake ?? DEFAULT_GAME_SETTINGS.cameraShake,
   };
 }
@@ -181,7 +216,7 @@ function saveGameSettings(): void {
 }
 
 function loadAccounts(): LocalProfile[] {
-  const list = readJson<unknown>('autoflow.accounts', []);
+  const list = readJson<unknown>('afterchess.accounts', []);
   if (!Array.isArray(list)) return [];
   return list
     .filter((entry): entry is LocalProfile => Boolean(entry) && typeof entry === 'object')
@@ -193,12 +228,12 @@ function loadAccounts(): LocalProfile[] {
 }
 
 function saveAccounts(accounts: LocalProfile[]): void {
-  localStorage.setItem('autoflow.accounts', JSON.stringify(accounts));
+  localStorage.setItem('afterchess.accounts', JSON.stringify(accounts));
 }
 
 function storedAvatarId(): string {
-  const profile = readJson<Partial<LocalProfile> | null>('autoflow.profile', null);
-  const id = profile?.avatar ?? localStorage.getItem('autoflow.avatar') ?? AVATARS[0].id;
+  const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
+  const id = profile?.avatar ?? localStorage.getItem('afterchess.avatar') ?? AVATARS[0].id;
   return AVATARS.some((avatar) => avatar.id === id) ? id : AVATARS[0].id;
 }
 
@@ -210,7 +245,7 @@ function avatarStyle(id: string): string {
   return `--avatar-tone:${avatarById(id).tone}`;
 }
 
-const AVATAR_PHOTO_KEY = 'autoflow.avatarPhoto';
+const AVATAR_PHOTO_KEY = 'afterchess.avatarPhoto';
 const AVATAR_PHOTO_SIZE = 256;
 
 function storedAvatarPhoto(): string {
@@ -363,6 +398,7 @@ const menuPlayerName = byId('menuPlayerName');
 const menuXpFill = byId('menuXpFill');
 const playRankBadge = byId('playRankBadge');
 const mapCurrentName = byId('mapCurrentName');
+const menuMapName = byId('menuMapName');
 const authNameInput = byId<HTMLInputElement>('authNameInput');
 const authSubmit = byId<HTMLButtonElement>('authSubmit');
 const authContinue = byId<HTMLButtonElement>('authContinue');
@@ -375,7 +411,7 @@ const matchLoader = byId('matchLoader');
 const loadRoster = byId('loadRoster');
 const loadBar = byId('loadBar');
 
-const storedName = localStorage.getItem('autoflow.name') ?? '';
+const storedName = localStorage.getItem('afterchess.name') ?? '';
 playerNameInput.value = storedName;
 document.body.dataset.map = currentMap;
 
@@ -439,10 +475,11 @@ function stopMusicFade(audio: HTMLAudioElement): void {
 
 function fadeMusic(audio: HTMLAudioElement, target: number, durationMs: number, onDone?: () => void): void {
   stopMusicFade(audio);
-  musicFadeTargets.set(audio, target);
+  const safeTarget = Math.min(1, Math.max(0, target));
+  musicFadeTargets.set(audio, safeTarget);
   const from = audio.volume;
-  if (durationMs <= 0 || Math.abs(from - target) < 0.001) {
-    audio.volume = target;
+  if (durationMs <= 0 || Math.abs(from - safeTarget) < 0.001) {
+    audio.volume = safeTarget;
     onDone?.();
     return;
   }
@@ -450,12 +487,12 @@ function fadeMusic(audio: HTMLAudioElement, target: number, durationMs: number, 
   const step = (now: number): void => {
     const t = Math.min(1, (now - started) / durationMs);
     const eased = t * (2 - t);
-    audio.volume = from + (target - from) * eased;
+    audio.volume = Math.min(1, Math.max(0, from + (safeTarget - from) * eased));
     if (t < 1) {
       musicFades.set(audio, requestAnimationFrame(step));
     } else {
       musicFades.delete(audio);
-      audio.volume = target;
+      audio.volume = safeTarget;
       onDone?.();
     }
   };
@@ -569,34 +606,62 @@ window.addEventListener('pointerdown', unlockMusic, { capture: true });
 window.addEventListener('keydown', unlockMusic, { capture: true });
 
 /** Applies persisted game settings to the live scene and future audio hooks. */
+function syncOpenSettingsModal(): void {
+  const modal = document.getElementById('gameSettingsModal');
+  if (!modal) return;
+  for (const input of modal.querySelectorAll<HTMLInputElement>('[data-setting]')) {
+    const key = input.dataset.setting as keyof GameSettings | undefined;
+    if (!key) continue;
+    const value = gameSettings[key];
+    if (typeof value === 'boolean') input.checked = value;
+  }
+  for (const range of modal.querySelectorAll<HTMLInputElement>('[data-volume]')) {
+    const key = range.dataset.volume as keyof GameSettings | undefined;
+    if (!key) continue;
+    const value = Math.round(Number(gameSettings[key]) * 100);
+    range.value = String(value);
+    const label = modal.querySelector<HTMLElement>(`[data-volume-value="${key}"]`);
+    if (label) label.textContent = `${value}%`;
+  }
+}
+
 function applyGameSettings(): void {
   scene.setCameraShakeEnabled(gameSettings.cameraShake);
   document.body.dataset.music = gameSettings.music ? 'on' : 'off';
   document.body.dataset.unitSounds = gameSettings.unitSounds ? 'on' : 'off';
   document.body.dataset.hoverSounds = gameSettings.hoverSounds ? 'on' : 'off';
   document.body.dataset.cameraShake = gameSettings.cameraShake ? 'on' : 'off';
+  Sound.setSfxEnabled('ui', gameSettings.uiSounds);
+  Sound.setSfxEnabled('hover', gameSettings.hoverSounds);
+  Sound.setSfxEnabled('unit', gameSettings.unitSounds);
+  Sound.setSfxVolume('ui', gameSettings.uiVolume);
+  Sound.setSfxVolume('hover', gameSettings.hoverVolume);
+  Sound.setSfxVolume('unit', gameSettings.unitVolume);
+  Sound.setMuted(isAllAudioMuted());
+  UnitSound.setUnitSoundEnabled(gameSettings.unitSounds);
+  UnitSound.setUnitSoundVolume(gameSettings.unitVolume);
+  UnitSound.setUnitSoundMuted(isAllAudioMuted());
   syncMusic();
   syncSoundToggles();
+  syncOpenSettingsModal();
 }
 
-let quickMuteSavedMusic: boolean | null = null;
+type QuickMuteSnapshot = Pick<GameSettings, 'music' | 'uiSounds' | 'hoverSounds' | 'unitSounds'>;
+let quickMuteSnapshot: QuickMuteSnapshot | null = null;
 
 function isAllAudioMuted(): boolean {
-  return Sound.isMuted() && !gameSettings.music;
+  return !gameSettings.music && !gameSettings.uiSounds && !gameSettings.hoverSounds && !gameSettings.unitSounds;
 }
 
 function syncSoundToggles(): void {
-  const muted = isAllAudioMuted() || Sound.isMuted();
+  const muted = isAllAudioMuted();
   const label = muted ? 'Звук и музыка выключены' : 'Звук и музыка включены';
-  const text = muted ? 'Выкл' : 'Звук';
   const buttons = document.querySelectorAll<HTMLButtonElement>('#soundToggle, [data-sound-toggle]');
   for (const btn of buttons) {
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     btn.setAttribute('aria-label', label);
     btn.title = label;
     btn.classList.toggle('is-muted', muted);
-    const textEl = btn.querySelector('.sound-toggle-text');
-    if (textEl) textEl.textContent = text;
     if (btn.hasAttribute('data-sound-toggle')) {
       btn.textContent = muted ? '🔇' : '♫';
     }
@@ -604,24 +669,40 @@ function syncSoundToggles(): void {
 }
 
 function toggleSoundMuted(): void {
-  const muted = isAllAudioMuted() || Sound.isMuted();
+  const muted = isAllAudioMuted();
   if (!muted) {
-    quickMuteSavedMusic = gameSettings.music;
+    quickMuteSnapshot = {
+      music: gameSettings.music,
+      uiSounds: gameSettings.uiSounds,
+      hoverSounds: gameSettings.hoverSounds,
+      unitSounds: gameSettings.unitSounds,
+    };
     Sound.setMuted(true);
-    gameSettings = { ...gameSettings, music: false };
+    gameSettings = {
+      ...gameSettings,
+      music: false,
+      uiSounds: false,
+      hoverSounds: false,
+      unitSounds: false,
+    };
   } else {
     Sound.setMuted(false);
-    const restoreMusic = quickMuteSavedMusic ?? true;
-    quickMuteSavedMusic = null;
-    gameSettings = { ...gameSettings, music: restoreMusic };
+    const restore = quickMuteSnapshot ?? {
+      music: true,
+      uiSounds: true,
+      hoverSounds: true,
+      unitSounds: true,
+    };
+    quickMuteSnapshot = null;
+    gameSettings = { ...gameSettings, ...restore };
   }
   saveGameSettings();
-  syncSoundToggles();
   applyGameSettings();
   if (!Sound.isMuted()) Sound.blip();
 }
 
 Sound.initSoundUnlock();
+UnitSound.initUnitSoundUnlock();
 applyGameSettings();
 
 const shopPreview = new ShopPreview(byId<HTMLCanvasElement>('shopPreview'));
@@ -671,6 +752,7 @@ function syncMapLabels(): void {
   lobbyBoardName.textContent = option.name;
   playMapName.textContent = option.name;
   mapCurrentName.textContent = option.name;
+  menuMapName.textContent = option.name;
   const mapOrb = document.querySelector<HTMLElement>('.map-orb-art');
   if (mapOrb) {
     mapOrb.style.setProperty('--map-light', option.light);
@@ -760,7 +842,7 @@ const RANKS: RankDef[] = [
 ];
 
 function playerXp(): number {
-  const stored = Number(localStorage.getItem('autoflow.xp') ?? '0');
+  const stored = Number(localStorage.getItem('afterchess.xp') ?? '0');
   return Number.isFinite(stored) && stored > 0 ? Math.floor(stored) : 0;
 }
 
@@ -822,9 +904,15 @@ function syncProgressUI(): void {
   }
 }
 
-function grantMatchXp(placement: number): number {
+function isLastPlacement(placement: number, totalPlayers: number): boolean {
+  return totalPlayers > 1 && placement > Math.ceil(totalPlayers / 2);
+}
+
+function grantMatchXp(placement: number, totalPlayers: number): number {
+  if (isLastPlacement(placement, totalPlayers)) return 0;
   const gained = Math.max(12, 40 - Math.max(1, placement) * 4);
-  localStorage.setItem('autoflow.xp', String(playerXp() + gained));
+  localStorage.setItem('afterchess.xp', String(playerXp() + gained));
+  net.setProfileLevel(levelForXp(playerXp()));
   syncProgressUI();
   return gained;
 }
@@ -847,7 +935,7 @@ function selectMap(id: MapId): void {
     return;
   }
   currentMap = id;
-  localStorage.setItem('autoflow.map', currentMap);
+  localStorage.setItem('afterchess.map', currentMap);
   scene.setMap(currentMap, getCustomMap(currentMap));
   menuBackdrop?.setMap(currentMap, getCustomMap(currentMap));
   syncMapLabels();
@@ -876,7 +964,7 @@ async function refreshCustomMaps(): Promise<void> {
   mergeCustomMapOptions();
   if (!MAP_OPTIONS.some((entry) => entry.id === currentMap)) {
     currentMap = MAP_OPTIONS[0].id;
-    localStorage.setItem('autoflow.map', currentMap);
+    localStorage.setItem('afterchess.map', currentMap);
   }
   scene.setMap(currentMap, getCustomMap(currentMap));
   menuBackdrop?.setMap(currentMap, getCustomMap(currentMap));
@@ -920,7 +1008,7 @@ function showScreen(name: ScreenName): void {
 function currentName(): string {
   const value = playerNameInput.value.trim().slice(0, 18);
   const name = value || 'Странник';
-  localStorage.setItem('autoflow.name', name);
+  localStorage.setItem('afterchess.name', name);
   syncNameLabels();
   net.setName(name);
   return name;
@@ -1026,13 +1114,25 @@ function portraitFor(name: string): string | null {
   return file ? `/img/bot/webp/${file}.webp` : null;
 }
 
+function rankForBotDifficulty(difficulty: RoomView['players'][number]['botDifficulty']): RankDef | null {
+  if (difficulty === 'hard') return rankForLevel(25); // A
+  if (difficulty === 'normal') return rankForLevel(15); // C
+  if (difficulty === 'easy') return rankForLevel(5); // E
+  return null;
+}
+
 /**
  * Rank shown for a player in shared match UI. The local player uses their real
- * profile rank; everyone else uses the in-match level shown next to the emblem.
+ * profile rank; bots use the match difficulty rank; other humans use their
+ * in-match level as a fallback.
  */
 function playerRankFor(player: RoomView['players'][number], isSelf: boolean): RankDef {
-  const level = isSelf ? levelForXp(playerXp()) : Math.max(1, player.level);
-  return rankForLevel(level);
+  if (isSelf) return rankForLevel(levelForXp(playerXp()));
+  if (player.isBot) {
+    const byDifficulty = rankForBotDifficulty(player.botDifficulty);
+    if (byDifficulty) return byDifficulty;
+  }
+  return rankForLevel(Math.max(1, player.level));
 }
 
 function shuffle<T>(list: T[]): T[] {
@@ -2304,9 +2404,9 @@ function commitProfile(name: string, avatarId: string): string {
   const clean = name.trim().slice(0, 18) || 'Странник';
   const avatar = AVATARS.some((entry) => entry.id === avatarId) ? avatarId : AVATARS[0].id;
   playerNameInput.value = clean;
-  localStorage.setItem('autoflow.name', clean);
-  localStorage.setItem('autoflow.avatar', avatar);
-  localStorage.setItem('autoflow.profile', JSON.stringify({ name: clean, avatar }));
+  localStorage.setItem('afterchess.name', clean);
+  localStorage.setItem('afterchess.avatar', avatar);
+  localStorage.setItem('afterchess.profile', JSON.stringify({ name: clean, avatar }));
   const accounts = loadAccounts();
   const index = accounts.findIndex((account) => account.name.toLowerCase() === clean.toLowerCase());
   const entry: LocalProfile = { name: clean, avatar };
@@ -2325,7 +2425,7 @@ function enterWithProfile(name: string, avatarId: string): void {
 }
 
 function setupAuth(): void {
-  const profile = readJson<Partial<LocalProfile> | null>('autoflow.profile', null);
+  const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
   const accounts = loadAccounts();
   renderAuthRankCard();
   authNameInput.value = profile?.name ?? playerNameInput.value;
@@ -2364,7 +2464,7 @@ function openProfileModal(): void {
   }).join('');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="profileModal">
-      <div class="modal profile-modal">
+      <div class="modal profile-modal profile-modal-v2">
         <header class="modal-head">
           <div class="profile-heading">
             <h2>Профиль</h2>
@@ -2377,41 +2477,31 @@ function openProfileModal(): void {
           </button>
         </header>
         <div class="settings-scroll profile-scroll">
-          <div class="profile-columns">
-            <section class="profile-column profile-identity-column">
-              <div class="settings-section-head"><h3>Игрок</h3><small>позывной и статистика</small></div>
-              <div class="settings-profile">
-                <div class="settings-avatar-preview${pendingPhoto ? ' has-photo' : ''}" id="profileAvatarPreview"
-                  style="--avatar-tone:${rank.tone};--rank-tone:${rank.tone}">
-                  ${pendingPhoto
-                    ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />`
-                    : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`}
-                  <span class="settings-avatar-rank-badge" aria-hidden="true">
-                    <img src="${rank.image}" alt="" draggable="false" />
-                  </span>
-                </div>
-                <label class="form-field">
-                  <span>Позывной</span>
-                  <input id="profileNameInput" maxlength="18" autocomplete="nickname" value="${escapeHtml(playerNameInput.value || 'Странник')}" />
-                </label>
-                <div class="settings-avatar-upload">
-                  <input id="profileAvatarFile" class="visually-hidden" type="file" accept="image/*" />
-                  <button class="btn" id="profileAvatarUpload" type="button">Загрузить фото</button>
-                  <button class="btn" id="profileAvatarReset" type="button"${pendingPhoto ? '' : ' disabled'}>Убрать фото</button>
-                </div>
-                <p class="settings-avatar-hint">Иконка ранга показывается в профиле, на экране загрузки и в таблице лидеров. Фото заменяет её как личный портрет.</p>
-              </div>
-            </section>
-            <section class="profile-column profile-rank-column">
-              <div class="settings-section-head"><h3>Текущий ранг</h3><small>${rank.id} · ${rank.name}</small></div>
-              <div class="rank-card" data-rank="${rank.id}" style="--rank-tone:${rank.tone}">
+          <div class="profile-grid-v2">
+            <div class="profile-hero">
+              <button class="profile-avatar-btn${pendingPhoto ? ' has-photo' : ''}" id="profileAvatarBtn" type="button"
+                style="--avatar-tone:${rank.tone};--rank-tone:${rank.tone}" aria-label="Изменить аватар">
+                ${pendingPhoto
+                  ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />`
+                  : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`}
+                <span class="settings-avatar-rank-badge" aria-hidden="true">
+                  <img src="${rank.image}" alt="" draggable="false" />
+                </span>
+                <span class="profile-avatar-edit-hint">Изменить</span>
+              </button>
+              <input id="profileAvatarFile" class="visually-hidden" type="file" accept="image/*" />
+              <label class="form-field profile-name-field">
+                <span>Позывной</span>
+                <input id="profileNameInput" maxlength="18" autocomplete="nickname" value="${escapeHtml(playerNameInput.value || 'Странник')}" />
+              </label>
+              <div class="rank-card profile-rank-card" data-rank="${rank.id}" style="--rank-tone:${rank.tone}">
                 <div class="rank-art-frame">
                   <img class="rank-art" src="${rank.image}" alt="${rank.id} · ${rank.name}" draggable="false" />
                   <span class="rank-art-level">${level}</span>
                 </div>
                 <div class="rank-copy">
                   <span class="rank-eyebrow">Ранг профиля · уровень ${level}</span>
-                  <h3 class="rank-title"><b>${rank.id}</b> ${rank.name}</h3>
+                  <h3 class="rank-title">${rank.name} <b>${rank.id}</b></h3>
                   <p class="rank-blurb">${rank.blurb}</p>
                   <div class="rank-progress" role="progressbar" aria-label="Опыт уровня"
                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="${inLevel}">
@@ -2423,40 +2513,89 @@ function openProfileModal(): void {
                   </div>
                 </div>
               </div>
-            </section>
-            <section class="profile-column profile-ladder-column">
+            </div>
+            <div class="profile-ladder-wrap">
               <div class="settings-section-head"><h3>Путь рангов</h3><small>6 ступеней</small></div>
               <div class="rank-ladder" aria-label="Лестница рангов">${ladder}</div>
-            </section>
+              <p class="rank-ladder-hint">С ростом вашего ранга растёт и уровень мышления ботов: F–E — простой, D–C — продвинутый, B–A — сильный.</p>
+            </div>
           </div>
         </div>
         <div class="modal-actions">
           <button class="btn" id="cancelProfile" type="button">Отмена</button>
           <button class="btn btn-primary" id="saveProfile" type="button">Сохранить</button>
         </div>
+        <div class="avatar-micro-modal hidden" id="avatarMicroModal" role="dialog" aria-label="Фото профиля">
+          <div class="avatar-micro-modal-inner">
+            <button class="btn" id="avatarUploadBtn" type="button">Загрузить фото</button>
+            <button class="btn" id="avatarRemoveBtn" type="button"${pendingPhoto ? '' : ' disabled'}>Убрать фото</button>
+            <button class="btn" id="avatarMicroClose" type="button">Закрыть</button>
+          </div>
+        </div>
       </div>
     </div>`;
 
-  const preview = byId('profileAvatarPreview');
+  const avatarBtn = byId<HTMLButtonElement>('profileAvatarBtn');
   const nameInput = byId<HTMLInputElement>('profileNameInput');
   const fileInput = byId<HTMLInputElement>('profileAvatarFile');
-  const resetPhotoBtn = byId<HTMLButtonElement>('profileAvatarReset');
+  const avatarMicroModal = byId('avatarMicroModal');
+  const avatarUploadBtn = byId<HTMLButtonElement>('avatarUploadBtn');
+  const avatarRemoveBtn = byId<HTMLButtonElement>('avatarRemoveBtn');
 
   const renderPreview = (): void => {
-    preview.style.setProperty('--avatar-tone', rank.tone);
-    preview.style.setProperty('--rank-tone', rank.tone);
-    preview.classList.toggle('has-photo', Boolean(pendingPhoto));
+    avatarBtn.style.setProperty('--avatar-tone', rank.tone);
+    avatarBtn.style.setProperty('--rank-tone', rank.tone);
+    avatarBtn.classList.toggle('has-photo', Boolean(pendingPhoto));
     const art = pendingPhoto
       ? `<img class="avatar-photo" src="${pendingPhoto}" alt="" />`
       : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`;
-    preview.innerHTML = `${art}
+    avatarBtn.innerHTML = `${art}
       <span class="settings-avatar-rank-badge" aria-hidden="true">
         <img src="${rank.image}" alt="" draggable="false" />
-      </span>`;
-    resetPhotoBtn.disabled = !pendingPhoto;
+      </span>
+      <span class="profile-avatar-edit-hint">Изменить</span>`;
+    avatarRemoveBtn.disabled = !pendingPhoto;
   };
 
-  byId('profileAvatarUpload').addEventListener('click', () => fileInput.click());
+  const profileModalEl = byId('profileModal');
+  const profileCardEl = profileModalEl.querySelector<HTMLElement>('.profile-modal-v2');
+
+  const positionAvatarMicroModal = (event: MouseEvent): void => {
+    if (!profileCardEl) return;
+    const cardRect = profileCardEl.getBoundingClientRect();
+    const popW = avatarMicroModal.offsetWidth || 180;
+    const popH = avatarMicroModal.offsetHeight || 140;
+    let left = event.clientX - cardRect.left + 8;
+    let top = event.clientY - cardRect.top + 8;
+    left = Math.max(8, Math.min(left, cardRect.width - popW - 8));
+    top = Math.max(8, Math.min(top, cardRect.height - popH - 8));
+    avatarMicroModal.style.left = `${left}px`;
+    avatarMicroModal.style.top = `${top}px`;
+  };
+
+  const openAvatarMicroModal = (event: MouseEvent): void => {
+    renderPreview();
+    avatarMicroModal.classList.remove('hidden');
+    positionAvatarMicroModal(event);
+  };
+  const closeAvatarMicroModal = (): void => {
+    avatarMicroModal.classList.add('hidden');
+  };
+
+  avatarBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (avatarMicroModal.classList.contains('hidden')) openAvatarMicroModal(event);
+    else closeAvatarMicroModal();
+  });
+  byId('avatarMicroClose').addEventListener('click', closeAvatarMicroModal);
+  profileModalEl.addEventListener('click', (event) => {
+    if (avatarMicroModal.classList.contains('hidden')) return;
+    const target = event.target as Node;
+    if (!avatarMicroModal.contains(target) && !avatarBtn.contains(target)) {
+      closeAvatarMicroModal();
+    }
+  });
+  avatarUploadBtn.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
     fileInput.value = '';
@@ -2465,10 +2604,11 @@ function openProfileModal(): void {
       .then((dataUrl) => {
         pendingPhoto = dataUrl;
         renderPreview();
+        closeAvatarMicroModal();
       })
       .catch(() => toast('Не удалось прочитать изображение.', 'error'));
   });
-  resetPhotoBtn.addEventListener('click', () => {
+  avatarRemoveBtn.addEventListener('click', () => {
     pendingPhoto = '';
     renderPreview();
     Sound.thunk();
@@ -2502,6 +2642,27 @@ function openGameSettingsModal(): void {
       <input type="checkbox" data-setting="${key}" ${gameSettings[key] ? 'checked' : ''} />
       <span class="setting-switch" aria-hidden="true"><i></i></span>
     </label>`;
+  const soundBlock = (
+    toggleKey: keyof GameSettings,
+    volumeKey: keyof GameSettings,
+    title: string,
+    description: string,
+  ): string => {
+    const volume = Math.round(Number(gameSettings[volumeKey]) * 100);
+    return `
+    <div class="setting-block">
+      <label class="setting-row">
+        <span class="setting-copy"><b>${title}</b><small>${description}</small></span>
+        <input type="checkbox" data-setting="${toggleKey}" ${gameSettings[toggleKey] ? 'checked' : ''} />
+        <span class="setting-switch" aria-hidden="true"><i></i></span>
+      </label>
+      <div class="setting-volume">
+        <span class="setting-volume-label">Громкость</span>
+        <input class="setting-range" type="range" min="0" max="100" step="1" value="${volume}" data-volume="${volumeKey}" />
+        <b class="setting-volume-value" data-volume-value="${volumeKey}">${volume}%</b>
+      </div>
+    </div>`;
+  };
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="gameSettingsModal">
       <div class="modal settings-modal game-settings-modal">
@@ -2518,14 +2679,11 @@ function openGameSettingsModal(): void {
                 <h3>Звук</h3>
                 <small>музыка и эффекты</small>
               </div>
-              <div class="settings-stack">
-                ${toggleRow('music', 'Музыка', 'Меню и боевая фаза')}
-                <label class="setting-row setting-row-volume">
-                  <span class="setting-copy"><b>Громкость музыки</b><small id="musicVolumeLabel">${Math.round(gameSettings.musicVolume * 100)}%</small></span>
-                  <input id="musicVolumeRange" class="setting-range" type="range" min="0" max="100" step="1" value="${Math.round(gameSettings.musicVolume * 100)}" />
-                </label>
-                ${toggleRow('unitSounds', 'Звуки юнитов', 'Атаки, способности и смерть бойцов')}
-                ${toggleRow('hoverSounds', 'Звуки наведения', 'Ховеры и нажатия на кнопки')}
+              <div class="settings-stack settings-sound-stack">
+                ${soundBlock('music', 'musicVolume', 'Музыка', 'Меню и боевая фаза')}
+                ${soundBlock('uiSounds', 'uiVolume', 'Звуки интерфейса', 'Клики, кнопки и действия UI')}
+                ${soundBlock('hoverSounds', 'hoverVolume', 'Звуки наведения', 'Ховеры по интерактивным элементам')}
+                ${soundBlock('unitSounds', 'unitVolume', 'Звуки юнитов', 'Атаки, способности и бойцы')}
               </div>
             </section>
             <section class="settings-column">
@@ -2537,7 +2695,7 @@ function openGameSettingsModal(): void {
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.1.0</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.2.0</b></div>
               </div>
             </section>
             <section class="settings-column">
@@ -2573,15 +2731,18 @@ function openGameSettingsModal(): void {
     });
   }
 
-  const volumeRange = modalRoot.querySelector<HTMLInputElement>('#musicVolumeRange');
-  const volumeLabel = modalRoot.querySelector<HTMLElement>('#musicVolumeLabel');
-  volumeRange?.addEventListener('input', () => {
-    const value = Math.min(100, Math.max(0, Number(volumeRange.value)));
-    gameSettings = { ...gameSettings, musicVolume: value / 100 };
-    if (volumeLabel) volumeLabel.textContent = `${Math.round(value)}%`;
-    saveGameSettings();
-    applyGameSettings();
-  });
+  for (const range of modalRoot.querySelectorAll<HTMLInputElement>('[data-volume]')) {
+    range.addEventListener('input', () => {
+      const key = range.dataset.volume as keyof GameSettings | undefined;
+      if (!key) return;
+      const value = Math.min(100, Math.max(0, Number(range.value)));
+      gameSettings = { ...gameSettings, [key]: value / 100 } as GameSettings;
+      const label = modalRoot.querySelector<HTMLElement>(`[data-volume-value="${key}"]`);
+      if (label) label.textContent = `${Math.round(value)}%`;
+      saveGameSettings();
+      applyGameSettings();
+    });
+  }
 
   const close = (): void => closeModal();
   byId('closeGameSettings').addEventListener('click', close);
@@ -2752,7 +2913,7 @@ function setupAuthListeners(): void {
   });
 
   authContinue.addEventListener('click', () => {
-    const profile = readJson<Partial<LocalProfile> | null>('autoflow.profile', null);
+    const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
     if (!profile?.name) return;
     enterWithProfile(profile.name, profile.avatar ?? storedAvatarId());
   });
@@ -2780,7 +2941,20 @@ function showGameOver(
   // the player actually fielded fighters in at least one resolved battle.
   const played = stats ? stats.units.length > 0 : true;
   const emptyMatch = firstShow && !played;
-  const gained = firstShow && played ? grantMatchXp(placement) : 0;
+  const earlyLeave =
+    reason === 'surrender' && (stats ? stats.rounds <= 1 : firstShow);
+  const lastPlace = isLastPlacement(placement, totalPlayers);
+  const noXpReason = emptyMatch
+    ? 'empty'
+    : earlyLeave
+      ? 'early-leave'
+      : lastPlace
+        ? 'last-place'
+        : null;
+  const gained =
+    firstShow && played && !earlyLeave && !lastPlace
+      ? grantMatchXp(placement, totalPlayers)
+      : 0;
   const xpNow = playerXp();
   const level = Math.floor(xpNow / XP_PER_LEVEL) + 1;
   const levelBefore = Math.floor(Math.max(0, xpNow - gained) / XP_PER_LEVEL) + 1;
@@ -2813,7 +2987,7 @@ function showGameOver(
   }
 
   if (firstShow) {
-    renderGameOverXp(gained, level, levelBefore, leveledUp, xpNow, emptyMatch);
+    renderGameOverXp(gained, level, levelBefore, leveledUp, xpNow, noXpReason);
   }
   if (stats) {
     renderGameOverStats(stats, placement, totalPlayers, victory, reason);
@@ -2972,13 +3146,15 @@ function fighterWord(count: number): string {
   return 'бойцов';
 }
 
+type GameOverNoXpReason = 'empty' | 'early-leave' | 'last-place';
+
 function renderGameOverXp(
   gained: number,
   level: number,
   levelBefore: number,
   leveledUp: boolean,
   xpNow: number,
-  emptyMatch = false,
+  noXpReason: GameOverNoXpReason | null = null,
 ): void {
   const percent = Math.max(0, Math.min(100, xpNow % XP_PER_LEVEL));
   const rank = rankForLevel(level);
@@ -2988,15 +3164,20 @@ function renderGameOverXp(
   const rankNote = nextRank
     ? ` · до ${nextRank.id} · ${nextRank.name}: ${Math.max(0, nextRank.minLevel - level)} ур.`
     : ' · высший ранг';
-  const headline = emptyMatch
+  const noXpNote: Record<GameOverNoXpReason, string> = {
+    'empty': 'пустой матч — опыт не начислен',
+    'early-leave': 'выход в начале матча — опыт не начислен',
+    'last-place': 'последние места — опыт не начислен',
+  };
+  const headline = noXpReason
     ? 'Без опыта'
     : rankUp
       ? `Ранг ${rank.id} · ${rank.name}`
       : leveledUp
         ? 'Новый уровень!'
         : `+${gained} XP`;
-  const note = emptyMatch
-    ? `Уровень ${level} · пустой матч — опыт не начислен`
+  const note = noXpReason
+    ? `Уровень ${level} · ${noXpNote[noXpReason]}`
     : `Уровень ${level}${leveledUp ? ` · был ${levelBefore}` : ''}${rankNote}`;
   gameOverXp.style.setProperty('--rank-tone', rank.tone);
   gameOverXp.innerHTML = `
@@ -3516,7 +3697,7 @@ async function boot(): Promise<void> {
   setupAuthListeners();
   menuBackdrop = new MenuBackdrop(menuCanvas, currentMap, getCustomMap(currentMap));
   showScreen('auth');
-  net.connect(currentName());
+  net.connect(currentName(), levelForXp(playerXp()));
 }
 
 void boot();

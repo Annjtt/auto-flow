@@ -522,7 +522,10 @@ export class Battle {
       target.hp = 0;
       target.alive = false;
       source.kills += 1;
-      this.addEffect('death', target.x, target.y, target.team);
+      this.addEffect('death', target.x, target.y, target.team, undefined, undefined, undefined, {
+        sourceUid: target.uid,
+        sourceDef: target.defId,
+      });
     }
     return remaining;
   }

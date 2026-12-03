@@ -1,6 +1,10 @@
 import { getUnitPalette, type AttackStyle, type UnitPalette } from '../../../src/client/unitModels';
 import { SYNERGIES, UNITS } from '../../../src/shared/content';
-import type { TuningShape } from '../../../src/shared/tuning';
+import {
+  defaultTuningSoundProfile,
+  normalizeTuningSoundProfile,
+  type TuningShape,
+} from '../../../src/shared/tuning';
 import {
   ATTACK_STYLE_BY_ID,
   DEFAULT_UNIT_ANIMATION,
@@ -21,6 +25,7 @@ import type {
   LabAbility,
   LabAnimation,
   LabModel,
+  LabSoundProfile,
   LabState,
   LabStats,
   PartOverride,
@@ -28,8 +33,17 @@ import type {
   UnitLabEntry,
 } from './labTypes';
 
-export const STORAGE_KEY = 'autoflow.unit-lab.v1';
+export const STORAGE_KEY = 'afterchess.unit-lab.v1';
 export const STATE_VERSION = 1 as const;
+
+try {
+  const legacy = localStorage.getItem('autoflow.unit-lab.v1');
+  if (legacy !== null && localStorage.getItem(STORAGE_KEY) === null) {
+    localStorage.setItem(STORAGE_KEY, legacy);
+  }
+} catch {
+  // ignore
+}
 
 export const ABILITY_KIND_NAMES: Record<AbilityKind, string> = {
   nuke: 'Одиночный урон',
@@ -163,6 +177,10 @@ export function createDefaultModel(def: UnitDef): LabModel {
   };
 }
 
+export function createDefaultSound(def: UnitDef): LabSoundProfile {
+  return defaultTuningSoundProfile(def.id, ATTACK_STYLE_BY_ID[def.id] ?? 'melee');
+}
+
 export function createDefaultEntry(def: UnitDef): UnitLabEntry {
   const ability = def.ability;
   return {
@@ -190,6 +208,7 @@ export function createDefaultEntry(def: UnitDef): UnitLabEntry {
     },
     model: createDefaultModel(def),
     animation: createDefaultAnimation(def),
+    sound: createDefaultSound(def),
   };
 }
 
@@ -370,11 +389,13 @@ export function normalizeImportedState(raw: unknown): LabState {
     const base = createDefaultEntry(def);
     const rawEntry = unitsSource[def.id];
     const entry = (rawEntry && typeof rawEntry === 'object' ? rawEntry : {}) as Record<string, unknown>;
+    const animation = normalizeAnimation(entry.animation, base.animation);
     units[def.id] = {
       id: def.id,
       stats: normalizeStats(entry.stats, base.stats),
       model: normalizeModel(entry.model, base.model),
-      animation: normalizeAnimation(entry.animation, base.animation),
+      animation,
+      sound: normalizeTuningSoundProfile(entry.sound, def.id, animation.attackStyle),
     };
   }
   return { version: STATE_VERSION, savedAt: new Date().toISOString(), units };

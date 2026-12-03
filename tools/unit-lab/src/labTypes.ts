@@ -1,8 +1,8 @@
 import type { AttackStyle, UnitPalette } from '../../../src/client/unitModels';
-import type { TuningShape } from '../../../src/shared/tuning';
+import type { TuningShape, TuningSoundEvent, TuningSoundProfile, TuningSoundWave } from '../../../src/shared/tuning';
 import type { AbilityKind, Race, UnitClass } from '../../../src/shared/types';
 
-export type LabMode = 'balance' | 'model' | 'animation';
+export type LabMode = 'balance' | 'model' | 'animation' | 'sound';
 
 export interface PartOverride {
   visible: boolean;
@@ -90,12 +90,17 @@ export interface LabAnimation {
   glowCast: number;
 }
 
+export type LabSoundEvent = TuningSoundEvent;
+export type LabSoundProfile = TuningSoundProfile;
+export type LabSoundWave = TuningSoundWave;
+
 export interface UnitLabEntry {
   /** Authored unit id, kept for special-case mechanics (e.g. starweaver). */
   id: string;
   stats: LabStats;
   model: LabModel;
   animation: LabAnimation;
+  sound: LabSoundProfile;
 }
 
 export interface LabState {

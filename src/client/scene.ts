@@ -40,7 +40,8 @@ import type { BattleEffectView, BattleSnapshot, UnitView } from '../shared/types
 import { GROUND_Y, MapStage } from './mapStage';
 import { applyMapObjectAnimation, createMapObjectMesh, type MapObjectVisual } from './mapObjects';
 import { createUnitModel, type UnitModel } from './unitModels';
-import { computeAnimationFrame } from '../shared/unitAppearance';
+import { computeAnimationFrame, ATTACK_STYLE_BY_ID } from '../shared/unitAppearance';
+import * as UnitSound from './unitSound.js';
 import type { TuningAnimation } from '../shared/tuning';
 import { getTunedAnimation, getTunedModelOptions, getTunedModelYaw } from './tuningRuntime';
 
@@ -271,6 +272,7 @@ export class ArenaScene {
   private castFx: CastFx[] = [];
   private fxSeq = 0;
   private seenEffects = new Set<string>();
+  private lastHitSoundAt = 0;
   private battleRound = 0;
   private preparing = true;
   private dragging = false;
@@ -882,6 +884,21 @@ export class ArenaScene {
         effect.sourceUid
       ) {
         this.triggerAttack(effect.sourceUid);
+        const attacker = this.unitVisuals.get(effect.sourceUid);
+        const defId = attacker?.defId ?? effect.sourceDef;
+        if (defId) UnitSound.playUnitAttack(defId, attacker?.model.attackStyle ?? ATTACK_STYLE_BY_ID[defId] ?? 'melee');
+      }
+      if (effect.kind === 'hit' || effect.kind === 'crit') {
+        const now = performance.now();
+        if (now - this.lastHitSoundAt > 45) {
+          this.lastHitSoundAt = now;
+          const targetDef = this.findUnitDefAt(effect.x, effect.y, effect.team === 0 ? 1 : 0);
+          if (targetDef) UnitSound.playUnitHit(targetDef, ATTACK_STYLE_BY_ID[targetDef] ?? 'melee');
+        }
+      }
+      if (effect.kind === 'death') {
+        const defId = effect.sourceDef;
+        if (defId) UnitSound.playUnitDeath(defId, ATTACK_STYLE_BY_ID[defId] ?? 'melee');
       }
     }
   }
@@ -1278,6 +1295,22 @@ export class ArenaScene {
     }
   }
 
+  private findUnitDefAt(x: number, y: number, team: number): string | null {
+    let bestId: string | null = null;
+    let bestDist = 0.8;
+    for (const visual of this.unitVisuals.values()) {
+      if (visual.team !== team) continue;
+      const dx = visual.target.x - (x - 3.5);
+      const dz = visual.target.z - (y - 3.5);
+      const dist = Math.hypot(dx, dz);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = visual.defId;
+      }
+    }
+    return bestId;
+  }
+
   private playAbilityCast(effect: BattleEffectView): void {
     if (!effect.sourceDef) return;
     const def = getUnitDef(effect.sourceDef);
@@ -1290,6 +1323,9 @@ export class ArenaScene {
     if (visual) {
       if (visual.animation.swapAttackCast) visual.attackTimer = visual.animation.attackDuration;
       else visual.castTimer = visual.animation.castDuration;
+    }
+    if (effect.sourceDef) {
+      UnitSound.playUnitCast(effect.sourceDef, visual?.model.attackStyle ?? ATTACK_STYLE_BY_ID[effect.sourceDef] ?? 'melee');
     }
     const iconHeight = visual ? Math.max(1.5, visual.model.height * visual.model.gradeScale + 0.18) : 1.55;
     const primary = targets[0];

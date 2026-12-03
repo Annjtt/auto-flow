@@ -1,9 +1,9 @@
 {
-  "name": "auto-flow",
+  "name": "after-chess",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Auto Flow - browser auto battler with Babylon.js and authoritative multiplayer",
+  "description": "After Chess - browser auto battler with Babylon.js and authoritative multiplayer",
   "scripts": {
     "dev": "concurrently -k -n server,client -c yellow,cyan \"npm:dev:server\" \"npm:dev:client\"",
     "dev:server": "tsx watch src/server/index.ts",

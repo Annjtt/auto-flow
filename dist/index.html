@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#080a0e" />
-    <title>Auto Flow — автошахматы</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <title>After Chess — автошахматы</title>
     <link rel="preload" href="/fonts/bounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/bounded-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
@@ -12,12 +13,12 @@
     <link rel="preload" href="/img/win.png" as="image" />
     <link rel="preload" href="/img/loss.png" as="image" />
     <link rel="preload" href="/img/effects/loading.gif" as="image" />
-    <script type="module" crossorigin src="/assets/game-gYOBb_gX.js"></script>
+    <script type="module" crossorigin src="/assets/game-BhyiEQVj.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/pointLight-DtMIqn9f.js">
-    <link rel="modulepreload" crossorigin href="/assets/unitModels-CEbR0jTJ.js">
+    <link rel="modulepreload" crossorigin href="/assets/tuning-Vz-4XLRg.js">
     <link rel="modulepreload" crossorigin href="/assets/mapObjects-B8uGmNRE.js">
     <link rel="stylesheet" crossorigin href="/assets/pointLight-DYwN_Bcv.css">
-    <link rel="stylesheet" crossorigin href="/assets/game-CvwgFFct.css">
+    <link rel="stylesheet" crossorigin href="/assets/game-CHN8cDU_.css">
   </head>
   <body data-map="jaddy" data-body-font="onest">
     <div id="app">
@@ -34,7 +35,7 @@
         <div class="auth-shell">
           <div class="auth-brand">
             <span class="brand-rune" aria-hidden="true"></span>
-            <span class="auth-wordmark">AUTO<span>FLOW</span></span>
+            <span class="auth-wordmark">AFTER<span>CHESS</span></span>
           </div>
           <div class="auth-card panel">
             <div class="auth-tabs">
@@ -84,7 +85,6 @@
               <path class="sound-wave on" d="M15.5 8.5a4 4 0 0 1 0 7M18.5 5.5a8 8 0 0 1 0 13" />
               <path class="sound-wave off" d="M16 9l5 6m0-6-5 6" />
             </svg>
-            <span class="sound-toggle-text">Звук</span>
           </button>
           <button id="menuSettingsBtn" class="menu-gear" type="button" aria-label="Настройки игры" title="Настройки игры">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -129,9 +129,12 @@
         </div>
 
         <footer class="menu-hud-bottom">
-          <button class="map-orb" data-open-screen="map" type="button" aria-label="Активная карта" title="Активная карта">
-            <span class="map-orb-art" aria-hidden="true"></span>
-          </button>
+          <div class="map-block">
+            <button class="map-orb" data-open-screen="map" type="button" aria-label="Активная карта" title="Активная карта">
+              <span class="map-orb-art" aria-hidden="true"></span>
+            </button>
+            <span id="menuMapName" class="map-block-name">Jaddy Forest</span>
+          </div>
         </footer>
       </section>
 

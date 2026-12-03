@@ -3143,7 +3143,7 @@ byId('exportBtn').addEventListener('click', async () => {
     2,
   );
   const date = new Date().toISOString().slice(0, 10);
-  await saveJsonFile(payload, `auto-flow-maps-${date}.json`);
+  await saveJsonFile(payload, `after-chess-maps-${date}.json`);
 });
 
 byId('importBtn').addEventListener('click', () => importFile.click());

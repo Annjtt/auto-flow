@@ -1,7 +1,15 @@
-﻿let muted = localStorage.getItem('autoflow.soundMuted') === '1';
+﻿try {
+  const legacy = localStorage.getItem('autoflow.soundMuted');
+  if (localStorage.getItem('afterchess.soundMuted') === null && legacy !== null) {
+    localStorage.setItem('afterchess.soundMuted', legacy);
+  }
+} catch {}
+let muted = localStorage.getItem('afterchess.soundMuted') === '1';
 let ctx = null;
 let lastTickAt = 0;
 let noiseBuffer = null;
+const sfxVolumes = { ui: 1, hover: 1, unit: 1 };
+const sfxEnabled = { ui: true, hover: true, unit: true };
 
 function ensureCtx() {
   if (ctx) {
@@ -39,8 +47,9 @@ export function initSoundUnlock() {
   window.addEventListener('keydown', unlock, { capture: true });
 }
 
-export function tone(freq, dur, type, gain, delay = 0, slide, filterFreq) {
+export function tone(freq, dur, type, gain, delay = 0, slide, filterFreq, category = 'ui') {
   if (muted) return;
+  if (sfxEnabled[category] === false) return;
   if (typeof document !== 'undefined' && document.hidden) return;
   try {
     const ac = ensureCtx();
@@ -54,9 +63,10 @@ export function tone(freq, dur, type, gain, delay = 0, slide, filterFreq) {
     if (slide !== undefined && slide !== null) {
       o.frequency.exponentialRampToValueAtTime(Math.max(20, slide), t + Math.max(0.01, dur));
     }
-    const safeGain = Math.min(0.06, Math.max(0, gain));
+    const volume = sfxVolumes[category] ?? 1;
+    const safeGain = Math.min(0.06, Math.max(0, gain) * volume);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(safeGain, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, safeGain), t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.02, dur));
     let last = g;
     if (filterFreq) {
@@ -76,8 +86,9 @@ export function tone(freq, dur, type, gain, delay = 0, slide, filterFreq) {
   }
 }
 
-function noise(dur, gain, delay = 0, filterFreq = 1800, type = 'bandpass', q = 0.7) {
+function noise(dur, gain, delay = 0, filterFreq = 1800, type = 'bandpass', q = 0.7, category = 'ui') {
   if (muted) return;
+  if (sfxEnabled[category] === false) return;
   if (typeof document !== 'undefined' && document.hidden) return;
   try {
     const ac = ensureCtx();
@@ -91,9 +102,10 @@ function noise(dur, gain, delay = 0, filterFreq = 1800, type = 'bandpass', q = 0
     f.frequency.setValueAtTime(filterFreq, t);
     f.Q.setValueAtTime(q, t);
     const g = ac.createGain();
-    const safeGain = Math.min(0.06, Math.max(0, gain));
+    const volume = sfxVolumes[category] ?? 1;
+    const safeGain = Math.min(0.06, Math.max(0, gain) * volume);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(safeGain, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, safeGain), t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.02, dur));
     src.connect(f);
     f.connect(g);
@@ -123,7 +135,7 @@ export function clickSoft() {
 }
 
 export function hover() {
-  tone(520, 0.03, 'sine', 0.01, 0, 420, 2400);
+  tone(520, 0.03, 'sine', 0.01, 0, 420, 2400, 'hover');
 }
 
 export function open() {
@@ -248,6 +260,25 @@ export function countdownTick(second = 3) {
   }
 }
 
+export function setSfxVolume(category, value) {
+  if (!(category in sfxVolumes)) return;
+  const v = Number(value);
+  sfxVolumes[category] = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
+}
+
+export function setSfxEnabled(category, value) {
+  if (!(category in sfxEnabled)) return;
+  sfxEnabled[category] = Boolean(value);
+}
+
+export function getSfxVolume(category) {
+  return sfxVolumes[category] ?? 1;
+}
+
+export function getSfxEnabled(category) {
+  return sfxEnabled[category] !== false;
+}
+
 export function isMuted() {
   return muted;
 }
@@ -255,7 +286,7 @@ export function isMuted() {
 export function setMuted(value) {
   muted = Boolean(value);
   try {
-    localStorage.setItem('autoflow.soundMuted', muted ? '1' : '0');
+    localStorage.setItem('afterchess.soundMuted', muted ? '1' : '0');
   } catch {}
   return muted;
 }

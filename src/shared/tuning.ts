@@ -21,6 +21,8 @@ const ABILITY_KINDS: AbilityKind[] = ['nuke', 'aoe', 'heal', 'shield', 'stun', '
 const RACES: Race[] = ['human', 'undead', 'mech', 'beast', 'demon', 'elf'];
 const CLASSES: UnitClass[] = ['warrior', 'mage', 'hunter', 'assassin'];
 const ATTACK_STYLES: AttackStyle[] = ['melee', 'ranged', 'magic', 'beast'];
+const SOUND_WAVES: TuningSoundWave[] = ['sine', 'triangle', 'square', 'sawtooth'];
+export const TUNING_SOUND_EVENTS: TuningSoundEventName[] = ['attack', 'cast', 'hit', 'death'];
 
 export interface TuningAbility {
   name: string;
@@ -90,11 +92,34 @@ export interface TuningAnimation extends UnitAnimationTuning {
   attackStyle: AttackStyle;
 }
 
+export type TuningSoundWave = 'sine' | 'triangle' | 'square' | 'sawtooth';
+export type TuningSoundEventName = 'attack' | 'cast' | 'hit' | 'death';
+
+export interface TuningSoundEvent {
+  enabled: boolean;
+  wave: TuningSoundWave;
+  freq: number;
+  freqEnd: number;
+  duration: number;
+  gain: number;
+  filter: number;
+  noise: number;
+  noiseFilter: number;
+}
+
+export interface TuningSoundProfile {
+  attack: TuningSoundEvent;
+  cast: TuningSoundEvent;
+  hit: TuningSoundEvent;
+  death: TuningSoundEvent;
+}
+
 export interface TuningUnit {
   id: string;
   stats: TuningStats;
   model: TuningModel;
   animation: TuningAnimation;
+  sound: TuningSoundProfile;
 }
 
 export interface TuningState {
@@ -200,6 +225,216 @@ function defaultTuningAbility(def: UnitDef): TuningAbility {
   };
 }
 
+const DEFAULT_SOUND_EVENT: Record<TuningSoundEventName, TuningSoundEvent> = {
+  attack: { enabled: true, wave: 'triangle', freq: 220, freqEnd: 140, duration: 0.08, gain: 0.025, filter: 990, noise: 0.008, noiseFilter: 600 },
+  cast:   { enabled: true, wave: 'sine',     freq: 320, freqEnd: 520, duration: 0.18, gain: 0.03,  filter: 2600, noise: 0.006, noiseFilter: 1800 },
+  hit:    { enabled: true, wave: 'triangle', freq: 160, freqEnd: 90,  duration: 0.06, gain: 0.03,  filter: 1400, noise: 0.018, noiseFilter: 900  },
+  death:  { enabled: true, wave: 'sawtooth', freq: 180, freqEnd: 55,  duration: 0.28, gain: 0.032, filter: 1200, noise: 0.02,  noiseFilter: 700  },
+};
+
+const S = (event: TuningSoundEventName, patch: Partial<TuningSoundEvent>): TuningSoundEvent => ({
+  ...DEFAULT_SOUND_EVENT[event],
+  ...patch,
+});
+
+const UNIT_SOUND_PROFILES: Record<string, TuningSoundProfile> = {
+  squire: {
+    attack: S('attack', { wave: 'triangle', freq: 260, freqEnd: 120, duration: 0.09, gain: 0.026, filter: 880, noise: 0.017, noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'square',   freq: 180, freqEnd: 90,  duration: 0.22, gain: 0.034, filter: 1200, noise: 0.03,  noiseFilter: 700 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 200, freqEnd: 110, duration: 0.07, gain: 0.03,  filter: 1400, noise: 0.02,  noiseFilter: 800 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 220, freqEnd: 70,  duration: 0.32, gain: 0.03,  filter: 1100, noise: 0.022, noiseFilter: 600 }),
+  },
+  lightfoot: {
+    attack: S('attack', { wave: 'sawtooth', freq: 720, freqEnd: 260, duration: 0.055, gain: 0.02, filter: 2310, noise: 0.011, noiseFilter: 1600 }),
+    cast:   S('cast',   { wave: 'triangle', freq: 980, freqEnd: 420, duration: 0.12,  gain: 0.026, filter: 5200, noise: 0.01,  noiseFilter: 3800 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 320, freqEnd: 180, duration: 0.05,  gain: 0.028, filter: 2200, noise: 0.014, noiseFilter: 1800 }),
+    death:  S('death',  { wave: 'triangle', freq: 420, freqEnd: 90,  duration: 0.24,  gain: 0.028, filter: 1600, noise: 0.016, noiseFilter: 900 }),
+  },
+  arcanist: {
+    attack: S('attack', { wave: 'sine',     freq: 640, freqEnd: 920, duration: 0.11, gain: 0.019, filter: 2310, noise: 0.004, noiseFilter: 1300 }),
+    cast:   S('cast',   { wave: 'sine',     freq: 280, freqEnd: 1120,duration: 0.32, gain: 0.03,  filter: 5200, noise: 0.008, noiseFilter: 3000 }),
+    hit:    S('hit',    { wave: 'sine',     freq: 520, freqEnd: 220, duration: 0.07, gain: 0.024, filter: 3000, noise: 0.008, noiseFilter: 1600 }),
+    death:  S('death',  { wave: 'triangle', freq: 520, freqEnd: 80,  duration: 0.34, gain: 0.028, filter: 2200, noise: 0.012, noiseFilter: 900 }),
+  },
+  paladin: {
+    attack: S('attack', { wave: 'triangle', freq: 220, freqEnd: 160, duration: 0.12, gain: 0.024, filter: 990, noise: 0.013, noiseFilter: 600 }),
+    cast:   S('cast',   { wave: 'sine',     freq: 392, freqEnd: 784, duration: 0.38, gain: 0.028, filter: 3600, noise: 0.005, noiseFilter: 2200 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 180, freqEnd: 100, duration: 0.07, gain: 0.03,  filter: 1400, noise: 0.02,  noiseFilter: 900 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 260, freqEnd: 65,  duration: 0.36, gain: 0.03,  filter: 1200, noise: 0.02,  noiseFilter: 700 }),
+  },
+  ghoul: {
+    attack: S('attack', { wave: 'sawtooth', freq: 170, freqEnd: 95,  duration: 0.1,  gain: 0.024, filter: 700, noise: 0.02, noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 110, freqEnd: 180, duration: 0.28, gain: 0.03,  filter: 1000, noise: 0.024, noiseFilter: 600 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 150, freqEnd: 80,  duration: 0.06, gain: 0.03,  filter: 1200, noise: 0.022, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 140, freqEnd: 45,  duration: 0.35, gain: 0.032, filter: 900,  noise: 0.026, noiseFilter: 500 }),
+  },
+  crypt_archer: {
+    attack: S('attack', { wave: 'triangle', freq: 520, freqEnd: 240, duration: 0.06, gain: 0.019, filter: 2090, noise: 0.013, noiseFilter: 1400 }),
+    cast:   S('cast',   { wave: 'triangle', freq: 380, freqEnd: 180, duration: 0.2,  gain: 0.024, filter: 2400, noise: 0.022, noiseFilter: 1600 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 260, freqEnd: 140, duration: 0.05, gain: 0.026, filter: 2000, noise: 0.016, noiseFilter: 1400 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 220, freqEnd: 60,  duration: 0.3,  gain: 0.028, filter: 1200, noise: 0.02,  noiseFilter: 700 }),
+  },
+  necromancer: {
+    attack: S('attack', { wave: 'sine',     freq: 260, freqEnd: 180, duration: 0.14, gain: 0.017, filter: 1210, noise: 0.006, noiseFilter: 700 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 140, freqEnd: 320, duration: 0.36, gain: 0.028, filter: 1600, noise: 0.014, noiseFilter: 900 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 180, freqEnd: 100, duration: 0.07, gain: 0.026, filter: 1400, noise: 0.014, noiseFilter: 900 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 200, freqEnd: 50,  duration: 0.4,  gain: 0.03,  filter: 1000, noise: 0.02,  noiseFilter: 600 }),
+  },
+  bone_dragon: {
+    attack: S('attack', { wave: 'sawtooth', freq: 120, freqEnd: 70,  duration: 0.16, gain: 0.029,  filter: 700, noise: 0.021,  noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 90,  freqEnd: 220, duration: 0.45, gain: 0.038, filter: 1400, noise: 0.035, noiseFilter: 1200 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 140, freqEnd: 70,  duration: 0.08, gain: 0.032, filter: 1200, noise: 0.024, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 160, freqEnd: 40,  duration: 0.5,  gain: 0.038, filter: 900,  noise: 0.03,  noiseFilter: 500 }),
+  },
+  scrapbot: {
+    attack: S('attack', { wave: 'square',   freq: 180, freqEnd: 120, duration: 0.07, gain: 0.022,  filter: 770, noise: 0.014,  noiseFilter: 900 }),
+    cast:   S('cast',   { wave: 'square',   freq: 440, freqEnd: 660, duration: 0.24, gain: 0.022, filter: 2600, noise: 0.012, noiseFilter: 2400 }),
+    hit:    S('hit',    { wave: 'square',   freq: 220, freqEnd: 140, duration: 0.05, gain: 0.028, filter: 1600, noise: 0.018, noiseFilter: 1400 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 240, freqEnd: 60,  duration: 0.3,  gain: 0.03,  filter: 1200, noise: 0.024, noiseFilter: 900 }),
+  },
+  steamgunner: {
+    attack: S('attack', { wave: 'triangle', freq: 900, freqEnd: 220, duration: 0.045,gain: 0.022,  filter: 2860, noise: 0.02, noiseFilter: 2100 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 700, freqEnd: 180, duration: 0.2,  gain: 0.028, filter: 3800, noise: 0.03,  noiseFilter: 3200 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 240, freqEnd: 120, duration: 0.05, gain: 0.028, filter: 1800, noise: 0.018, noiseFilter: 1400 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 200, freqEnd: 55,  duration: 0.32, gain: 0.03,  filter: 1100, noise: 0.024, noiseFilter: 800 }),
+  },
+  sparkmage: {
+    attack: S('attack', { wave: 'sine',     freq: 1200,freqEnd: 480, duration: 0.06, gain: 0.017, filter: 3300, noise: 0.006, noiseFilter: 2500 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 320, freqEnd: 1600,duration: 0.26, gain: 0.026, filter: 5600, noise: 0.014, noiseFilter: 4200 }),
+    hit:    S('hit',    { wave: 'sine',     freq: 480, freqEnd: 200, duration: 0.05, gain: 0.024, filter: 3200, noise: 0.01,  noiseFilter: 2600 }),
+    death:  S('death',  { wave: 'triangle', freq: 360, freqEnd: 70,  duration: 0.3,  gain: 0.028, filter: 1800, noise: 0.016, noiseFilter: 1000 }),
+  },
+  siege_colossus: {
+    attack: S('attack', { wave: 'triangle', freq: 120, freqEnd: 60,  duration: 0.14, gain: 0.032, filter: 700,  noise: 0.028,  noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 80,  freqEnd: 45,  duration: 0.4,  gain: 0.048, filter: 800,  noise: 0.045, noiseFilter: 450 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 140, freqEnd: 70,  duration: 0.07, gain: 0.032, filter: 1200, noise: 0.024, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 120, freqEnd: 35,  duration: 0.5,  gain: 0.04,  filter: 800,  noise: 0.035, noiseFilter: 400 }),
+  },
+  direwolf: {
+    attack: S('attack', { wave: 'sawtooth', freq: 220, freqEnd: 110, duration: 0.09, gain: 0.027, filter: 770, noise: 0.022, noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 160, freqEnd: 80,  duration: 0.18, gain: 0.038, filter: 1200, noise: 0.036, noiseFilter: 700 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 180, freqEnd: 90,  duration: 0.06, gain: 0.03,  filter: 1300, noise: 0.022, noiseFilter: 800 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 180, freqEnd: 50,  duration: 0.32, gain: 0.032, filter: 1000, noise: 0.026, noiseFilter: 600 }),
+  },
+  boar_rider: {
+    attack: S('attack', { wave: 'triangle', freq: 160, freqEnd: 90,  duration: 0.1,  gain: 0.027, filter: 700, noise: 0.02, noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 100, freqEnd: 60,  duration: 0.24, gain: 0.042, filter: 900,  noise: 0.038, noiseFilter: 500 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 150, freqEnd: 80,  duration: 0.07, gain: 0.03,  filter: 1200, noise: 0.022, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 150, freqEnd: 45,  duration: 0.34, gain: 0.032, filter: 1000, noise: 0.026, noiseFilter: 600 }),
+  },
+  owl_sage: {
+    attack: S('attack', { wave: 'sine',     freq: 740, freqEnd: 520, duration: 0.12, gain: 0.016, filter: 2310, noise: 0.004, noiseFilter: 1600 }),
+    cast:   S('cast',   { wave: 'sine',     freq: 440, freqEnd: 880, duration: 0.34, gain: 0.024, filter: 3600, noise: 0.004, noiseFilter: 2600 }),
+    hit:    S('hit',    { wave: 'sine',     freq: 360, freqEnd: 220, duration: 0.06, gain: 0.022, filter: 2600, noise: 0.008, noiseFilter: 1600 }),
+    death:  S('death',  { wave: 'triangle', freq: 320, freqEnd: 90,  duration: 0.32, gain: 0.026, filter: 1800, noise: 0.012, noiseFilter: 900 }),
+  },
+  elder_bear: {
+    attack: S('attack', { wave: 'sawtooth', freq: 110, freqEnd: 70,  duration: 0.14, gain: 0.03, filter: 700,  noise: 0.024, noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 75,  freqEnd: 140, duration: 0.42, gain: 0.04,  filter: 800,  noise: 0.038, noiseFilter: 450 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 130, freqEnd: 70,  duration: 0.07, gain: 0.032, filter: 1100, noise: 0.024, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 130, freqEnd: 40,  duration: 0.42, gain: 0.034, filter: 900,  noise: 0.028, noiseFilter: 500 }),
+  },
+  imp: {
+    attack: S('attack', { wave: 'sawtooth', freq: 520, freqEnd: 320, duration: 0.08, gain: 0.019, filter: 1760, noise: 0.008, noiseFilter: 1200 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 280, freqEnd: 720, duration: 0.24, gain: 0.03,  filter: 2800, noise: 0.018, noiseFilter: 1800 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 240, freqEnd: 140, duration: 0.05, gain: 0.026, filter: 1800, noise: 0.014, noiseFilter: 1200 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 260, freqEnd: 70,  duration: 0.28, gain: 0.028, filter: 1400, noise: 0.02,  noiseFilter: 800 }),
+  },
+  hellhound: {
+    attack: S('attack', { wave: 'sawtooth', freq: 180, freqEnd: 100, duration: 0.1,  gain: 0.026, filter: 770, noise: 0.021,  noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 140, freqEnd: 260, duration: 0.28, gain: 0.034, filter: 1600, noise: 0.034, noiseFilter: 1100 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 170, freqEnd: 90,  duration: 0.06, gain: 0.03,  filter: 1300, noise: 0.022, noiseFilter: 800 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 160, freqEnd: 50,  duration: 0.34, gain: 0.032, filter: 1100, noise: 0.026, noiseFilter: 700 }),
+  },
+  doomguard: {
+    attack: S('attack', { wave: 'sawtooth', freq: 150, freqEnd: 85,  duration: 0.12, gain: 0.029,  filter: 700, noise: 0.021,  noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'square',   freq: 110, freqEnd: 70,  duration: 0.3,  gain: 0.038, filter: 1000, noise: 0.034, noiseFilter: 650 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 150, freqEnd: 80,  duration: 0.07, gain: 0.032, filter: 1200, noise: 0.022, noiseFilter: 800 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 140, freqEnd: 45,  duration: 0.38, gain: 0.034, filter: 1000, noise: 0.028, noiseFilter: 600 }),
+  },
+  pit_fiend: {
+    attack: S('attack', { wave: 'sawtooth', freq: 220, freqEnd: 120, duration: 0.11, gain: 0.024, filter: 990, noise: 0.018, noiseFilter: 600 }),
+    cast:   S('cast',   { wave: 'sawtooth', freq: 90,  freqEnd: 55,  duration: 0.4,  gain: 0.044, filter: 1000, noise: 0.042, noiseFilter: 550 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 160, freqEnd: 85,  duration: 0.07, gain: 0.03,  filter: 1300, noise: 0.022, noiseFilter: 800 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 140, freqEnd: 40,  duration: 0.44, gain: 0.036, filter: 900,  noise: 0.03,  noiseFilter: 500 }),
+  },
+  scout: {
+    attack: S('attack', { wave: 'triangle', freq: 680, freqEnd: 320, duration: 0.055,gain: 0.017, filter: 2420, noise: 0.01, noiseFilter: 1800 }),
+    cast:   S('cast',   { wave: 'triangle', freq: 920, freqEnd: 380, duration: 0.14, gain: 0.026, filter: 5000, noise: 0.012, noiseFilter: 3800 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 260, freqEnd: 150, duration: 0.05, gain: 0.026, filter: 2200, noise: 0.014, noiseFilter: 1600 }),
+    death:  S('death',  { wave: 'triangle', freq: 340, freqEnd: 90,  duration: 0.26, gain: 0.026, filter: 1600, noise: 0.014, noiseFilter: 900 }),
+  },
+  blade_dancer: {
+    attack: S('attack', { wave: 'sawtooth', freq: 860, freqEnd: 420, duration: 0.06, gain: 0.019, filter: 2640, noise: 0.01, noiseFilter: 1800 }),
+    cast:   S('cast',   { wave: 'triangle', freq: 620, freqEnd: 980, duration: 0.2,  gain: 0.028, filter: 4400, noise: 0.016, noiseFilter: 3200 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 300, freqEnd: 160, duration: 0.05, gain: 0.026, filter: 2200, noise: 0.014, noiseFilter: 1600 }),
+    death:  S('death',  { wave: 'triangle', freq: 360, freqEnd: 80,  duration: 0.28, gain: 0.028, filter: 1600, noise: 0.016, noiseFilter: 900 }),
+  },
+  starweaver: {
+    attack: S('attack', { wave: 'sine',     freq: 880, freqEnd: 1320,duration: 0.1,  gain: 0.017, filter: 2860, noise: 0.004, noiseFilter: 1800 }),
+    cast:   S('cast',   { wave: 'sine',     freq: 440, freqEnd: 1320,duration: 0.34, gain: 0.026, filter: 5600, noise: 0.006, noiseFilter: 3200 }),
+    hit:    S('hit',    { wave: 'sine',     freq: 520, freqEnd: 260, duration: 0.06, gain: 0.022, filter: 3200, noise: 0.008, noiseFilter: 1800 }),
+    death:  S('death',  { wave: 'triangle', freq: 520, freqEnd: 90,  duration: 0.34, gain: 0.026, filter: 2200, noise: 0.012, noiseFilter: 1000 }),
+  },
+  ancient_warden: {
+    attack: S('attack', { wave: 'triangle', freq: 140, freqEnd: 85,  duration: 0.13, gain: 0.029,  filter: 700, noise: 0.021,  noiseFilter: 450 }),
+    cast:   S('cast',   { wave: 'sine',     freq: 220, freqEnd: 440, duration: 0.36, gain: 0.028, filter: 2200, noise: 0.01,  noiseFilter: 1400 }),
+    hit:    S('hit',    { wave: 'triangle', freq: 140, freqEnd: 75,  duration: 0.07, gain: 0.032, filter: 1200, noise: 0.024, noiseFilter: 700 }),
+    death:  S('death',  { wave: 'sawtooth', freq: 160, freqEnd: 45,  duration: 0.4,  gain: 0.032, filter: 1000, noise: 0.026, noiseFilter: 600 }),
+  },
+};
+
+function normalizeSoundEvent(raw: unknown, fallback: TuningSoundEvent): TuningSoundEvent {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : fallback.enabled,
+    wave: asEnum(source.wave, SOUND_WAVES, fallback.wave),
+    freq: asNumber(source.freq, fallback.freq, 30, 4000),
+    freqEnd: asNumber(source.freqEnd, fallback.freqEnd, 30, 4000),
+    duration: asNumber(source.duration, fallback.duration, 0.02, 1.5),
+    gain: asNumber(source.gain, fallback.gain, 0, 0.06),
+    filter: asNumber(source.filter, fallback.filter, 100, 8000),
+    noise: asNumber(source.noise, fallback.noise, 0, 0.06),
+    noiseFilter: asNumber(source.noiseFilter, fallback.noiseFilter, 100, 8000),
+  };
+}
+
+export function defaultTuningSoundEvent(event: TuningSoundEventName, attackStyle: AttackStyle = 'melee', defId?: string): TuningSoundEvent {
+  const byUnit = defId ? UNIT_SOUND_PROFILES[defId]?.[event] : undefined;
+  const base = byUnit ?? DEFAULT_SOUND_EVENT[event];
+  return normalizeSoundEvent(base, DEFAULT_SOUND_EVENT[event]);
+}
+
+export function defaultTuningSoundProfile(defId: string, attackStyle?: AttackStyle): TuningSoundProfile {
+  const style = attackStyle ?? ATTACK_STYLE_BY_ID[defId] ?? 'melee';
+  const byUnit = UNIT_SOUND_PROFILES[defId];
+  if (byUnit) {
+    return {
+      attack: normalizeSoundEvent(byUnit.attack, DEFAULT_SOUND_EVENT.attack),
+      cast: normalizeSoundEvent(byUnit.cast, DEFAULT_SOUND_EVENT.cast),
+      hit: normalizeSoundEvent(byUnit.hit, DEFAULT_SOUND_EVENT.hit),
+      death: normalizeSoundEvent(byUnit.death, DEFAULT_SOUND_EVENT.death),
+    };
+  }
+  return {
+    attack: defaultTuningSoundEvent('attack', style),
+    cast: defaultTuningSoundEvent('cast', style),
+    hit: defaultTuningSoundEvent('hit', style),
+    death: defaultTuningSoundEvent('death', style),
+  };
+}
+
+export function normalizeTuningSoundProfile(raw: unknown, defId: string, attackStyle?: AttackStyle): TuningSoundProfile {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const base = defaultTuningSoundProfile(defId, attackStyle);
+  return {
+    attack: normalizeSoundEvent(source.attack, base.attack),
+    cast: normalizeSoundEvent(source.cast, base.cast),
+    hit: normalizeSoundEvent(source.hit, base.hit),
+    death: normalizeSoundEvent(source.death, base.death),
+  };
+}
+
 export function defaultTuningModel(def: UnitDef): TuningModel {
   return {
     palette: { ...authoredPalette(def) },
@@ -229,6 +464,7 @@ export function defaultTuningEntry(def: UnitDef): TuningUnit {
     },
     model: defaultTuningModel(def),
     animation: defaultAnimationFor(def.id),
+    sound: defaultTuningSoundProfile(def.id),
   };
 }
 
@@ -375,11 +611,13 @@ export function normalizeTuning(raw: unknown): TuningState {
     if (!rawEntry || typeof rawEntry !== 'object') continue;
     const entry = rawEntry as Record<string, unknown>;
     const base = defaultTuningEntry(def);
+    const animation = normalizeAnimation(entry.animation, base.animation);
     const normalized: TuningUnit = {
       id: def.id,
       stats: normalizeStats(entry.stats, base.stats),
       model: normalizeModel(entry.model, base.model),
-      animation: normalizeAnimation(entry.animation, base.animation),
+      animation,
+      sound: normalizeTuningSoundProfile(entry.sound, def.id, animation.attackStyle),
     };
     if (stableStringify(normalized.stats) !== stableStringify(base.stats)) {
       units[def.id] = normalized;
@@ -390,6 +628,10 @@ export function normalizeTuning(raw: unknown): TuningState {
       continue;
     }
     if (stableStringify(normalized.animation) !== stableStringify(base.animation)) {
+      units[def.id] = normalized;
+      continue;
+    }
+    if (stableStringify(normalized.sound) !== stableStringify(base.sound)) {
       units[def.id] = normalized;
     }
   }
@@ -424,6 +666,12 @@ export function getTuningAnimation(tuning: TuningState | null | undefined, defId
   const tuned = getTuningUnit(tuning, defId);
   if (tuned) return tuned.animation;
   return defaultAnimationFor(defId, ATTACK_STYLE_BY_ID[defId]);
+}
+
+export function getTuningSound(tuning: TuningState | null | undefined, defId: string): TuningSoundProfile {
+  const tuned = getTuningUnit(tuning, defId);
+  if (tuned) return tuned.sound;
+  return defaultTuningSoundProfile(defId, ATTACK_STYLE_BY_ID[defId]);
 }
 
 /**

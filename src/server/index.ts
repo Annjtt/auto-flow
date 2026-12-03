@@ -131,7 +131,7 @@ wss.on('connection', (ws) => {
         send(ws, { type: 'error', message: 'Сначала пройдите авторизацию.' });
         return;
       }
-      session = manager.authenticate(ws, message.name, message.token);
+      session = manager.authenticate(ws, message.name, message.token, message.profileLevel);
       socketSessions.set(ws, session);
       return;
     }
@@ -154,7 +154,7 @@ setInterval(() => manager.tick(100), 100);
 
 const port = Number(process.env.PORT ?? 3001);
 server.listen(port, '0.0.0.0', () => {
-  console.log(`Auto Flow server listening on http://localhost:${port}`);
+  console.log(`After Chess server listening on http://localhost:${port}`);
   console.log(
     `[tuning] ${tuning.units} изменённых юнитов${tuning.loaded ? ' (загружено с диска)' : ' (исходный баланс)'} · ${tuning.file}`,
   );

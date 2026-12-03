@@ -7,7 +7,16 @@ import {
 } from '../../../src/shared/maps';
 
 export const MAP_LAB_VERSION = 1 as const;
-export const MAP_LAB_STORAGE_KEY = 'autoflow.map-lab.v1';
+export const MAP_LAB_STORAGE_KEY = 'afterchess.map-lab.v1';
+
+try {
+  const legacy = localStorage.getItem('autoflow.map-lab.v1');
+  if (legacy !== null && localStorage.getItem(MAP_LAB_STORAGE_KEY) === null) {
+    localStorage.setItem(MAP_LAB_STORAGE_KEY, legacy);
+  }
+} catch {
+  // ignore
+}
 
 /** A reusable snippet (single object or an assembled group) for quick pasting. */
 export interface MapPreset {

@@ -15,8 +15,9 @@ import { Scene } from '@babylonjs/core/scene';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { UnitDef } from '../../../src/shared/types';
 import { createUnitModel, type UnitModel } from '../../../src/client/unitModels';
+import * as UnitSound from '../../../src/client/unitSound.js';
 import { computeAnimationFrame } from '../../../src/shared/unitAppearance';
-import type { LabAnimation, LabModel } from './labTypes';
+import type { LabAnimation, LabModel, LabSoundProfile } from './labTypes';
 
 interface PartInfo {
   key: string;
@@ -169,6 +170,7 @@ export class UnitPreview {
   private def: UnitDef | null = null;
   private modelConfig: LabModel | null = null;
   private animation: LabAnimation | null = null;
+  private soundProfile: LabSoundProfile | null = null;
   private star = 1;
   private parts: PartInfo[] = [];
   private gradeScaleBase = 1;
@@ -307,10 +309,11 @@ export class UnitPreview {
     this.engine.dispose();
   }
 
-  setUnit(def: UnitDef, model: LabModel, animation: LabAnimation, star: number): void {
+  setUnit(def: UnitDef, model: LabModel, animation: LabAnimation, star: number, sound?: LabSoundProfile | null): void {
     this.def = def;
     this.modelConfig = model;
     this.animation = animation;
+    this.soundProfile = sound ?? null;
     this.star = star;
     this.attackTimer = 0;
     this.castTimer = 0;
@@ -340,6 +343,10 @@ export class UnitPreview {
   setAnimation(animation: LabAnimation): void {
     this.animation = animation;
     if (this.model) this.model.attackStyle = animation.attackStyle;
+  }
+
+  setSound(sound: LabSoundProfile | null): void {
+    this.soundProfile = sound;
   }
 
   setStar(star: number): void {
@@ -372,6 +379,11 @@ export class UnitPreview {
     } else {
       this.attackTimer = this.animation.attackDuration;
     }
+    if (this.def && this.soundProfile) {
+      UnitSound.previewUnitSoundEvent('attack', this.soundProfile, this.animation.attackStyle);
+    } else if (this.def) {
+      UnitSound.playUnitAttack(this.def.id, this.animation.attackStyle);
+    }
   }
 
   triggerCast(): void {
@@ -380,6 +392,11 @@ export class UnitPreview {
       this.attackTimer = this.animation.attackDuration;
     } else {
       this.castTimer = this.animation.castDuration;
+    }
+    if (this.def && this.soundProfile) {
+      UnitSound.previewUnitSoundEvent('cast', this.soundProfile, this.animation.attackStyle);
+    } else if (this.def) {
+      UnitSound.playUnitCast(this.def.id, this.animation.attackStyle);
     }
   }
 

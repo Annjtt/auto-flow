@@ -3,19 +3,33 @@ import {
   emptyTuning,
   getTuningAnimation,
   getTuningModel,
+  getTuningSound,
   normalizeTuning,
   type TuningAnimation,
   type TuningModel,
+  type TuningSoundProfile,
   type TuningState,
 } from '../shared/tuning';
+import { UNITS } from '../shared/content';
 import type { CreateUnitModelOptions } from './unitModels';
+import { clearUnitSoundConfigs, setUnitSoundConfig } from './unitSound.js';
 
 let activeTuning: TuningState = emptyTuning();
+
+function applyUnitSoundTuning(tuning: TuningState): void {
+  clearUnitSoundConfigs();
+  for (const def of UNITS) {
+    const sound = getTuningSound(tuning, def.id);
+    const attackStyle = getTuningAnimation(tuning, def.id).attackStyle;
+    setUnitSoundConfig(def.id, sound, attackStyle);
+  }
+}
 
 /** Applies a server/lab tuning payload to the client's shared content copy. */
 export function applyClientTuning(raw: unknown): TuningState {
   activeTuning = raw ? normalizeTuning(raw) : emptyTuning();
   applyTuningToContent(activeTuning);
+  applyUnitSoundTuning(activeTuning);
   return activeTuning;
 }
 

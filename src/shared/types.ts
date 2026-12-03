@@ -102,6 +102,8 @@ export interface PublicPlayer {
   placement: number | null;
   board: UnitView[];
   synergies: SynergyStatus[];
+  /** Difficulty assigned to AI-controlled players for this match. */
+  botDifficulty?: BotDifficulty;
 }
 
 export interface SelfView {
@@ -237,8 +239,18 @@ export interface MatchStats {
   mvpUid: string | null;
 }
 
+export type BotDifficulty = 'easy' | 'normal' | 'hard';
+
+export function botDifficultyForProfileLevel(level: number): BotDifficulty {
+  // Ranks: F(1-4), E(5-9), D(10-14), C(15-19), B(20-24), A(25+)
+  // Difficulty mapping: F-E => easy, D-C => normal, B-A => hard
+  if (level >= 20) return 'hard';
+  if (level >= 10) return 'normal';
+  return 'easy';
+}
+
 export type ClientMessage =
-  | { type: 'auth'; name: string; token?: string }
+  | { type: 'auth'; name: string; token?: string; profileLevel?: number }
   | { type: 'set_name'; name: string }
   | { type: 'list_lobbies' }
   | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings> }

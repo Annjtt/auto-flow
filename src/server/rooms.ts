@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type WebSocket from 'ws';
 import {
+  botDifficultyForProfileLevel,
   DEFAULT_SETTINGS,
+  type BotDifficulty,
   type ClientMessage,
   type LobbySettings,
   type LobbySummary,
@@ -15,6 +17,7 @@ export interface Session {
   id: string;
   token: string;
   name: string;
+  profileLevel: number;
   ws: WebSocket | null;
   roomCode?: string;
 }
@@ -96,8 +99,12 @@ export class RoomManager {
   tokens = new Map<string, Session>();
   private cleanupTimer = 0;
 
-  authenticate(ws: WebSocket, rawName: unknown, token?: unknown): Session {
+  authenticate(ws: WebSocket, rawName: unknown, token?: unknown, rawProfileLevel?: unknown): Session {
     const name = sanitizeName(rawName);
+    const profileLevel =
+      typeof rawProfileLevel === 'number' && Number.isFinite(rawProfileLevel) && rawProfileLevel > 0
+        ? Math.floor(rawProfileLevel)
+        : 1;
     let session: Session | undefined;
     if (typeof token === 'string') session = this.tokens.get(token);
     if (!session) {
@@ -105,6 +112,7 @@ export class RoomManager {
         id: randomUUID(),
         token: randomUUID(),
         name,
+        profileLevel,
         ws: null,
       };
       this.sessions.set(session.id, session);
@@ -119,6 +127,7 @@ export class RoomManager {
     }
     session.ws = ws;
     session.name = name;
+    session.profileLevel = profileLevel;
 
     const room = session.roomCode ? this.rooms.get(session.roomCode) : undefined;
     if (room) {
@@ -432,6 +441,8 @@ export class RoomManager {
       }
     }
 
+    const host = this.sessions.get(room.hostId);
+    const botDifficulty = botDifficultyForProfileLevel(host?.profileLevel ?? 1);
     const roomRef = room;
     room.game = new Game({
       code: room.code,
@@ -439,6 +450,7 @@ export class RoomManager {
       hostId: room.hostId,
       players: room.seats.map((s) => ({ id: s.id, name: s.name, isBot: s.isBot })),
       settings: room.settings,
+      botDifficulty,
       callbacks: {
         roomUpdate: () => this.broadcastRoom(roomRef),
         sendBattle: (playerId, snapshot) => {
@@ -530,6 +542,8 @@ export class RoomManager {
 
   private viewFor(room: Room, playerId: string): RoomView {
     if (room.game) return room.game.viewFor(playerId);
+    const host = this.sessions.get(room.hostId);
+    const botDifficulty = botDifficultyForProfileLevel(host?.profileLevel ?? 1);
     const players: PublicPlayer[] = room.seats.map((seat) => ({
       id: seat.id,
       name: seat.name,
@@ -544,6 +558,7 @@ export class RoomManager {
       placement: null,
       board: [],
       synergies: [],
+      botDifficulty: seat.isBot ? botDifficulty : undefined,
     }));
     return {
       code: room.code,

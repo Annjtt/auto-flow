@@ -10,6 +10,7 @@ import {
   XP_FOR_LEVEL,
   type BattleSnapshot,
   type BenchUnitView,
+  type BotDifficulty,
   type GamePhase,
   type LobbySettings,
   type MatchStats,
@@ -101,6 +102,7 @@ interface GameOptions {
   hostId: string;
   players: { id: string; name: string; isBot: boolean }[];
   settings: LobbySettings;
+  botDifficulty: BotDifficulty;
   callbacks: GameCallbacks;
 }
 
@@ -135,6 +137,7 @@ export class Game {
   round = 1;
   timeLeft = 0;
   private callbacks: GameCallbacks;
+  private botDifficulty: BotDifficulty;
   private pool: Record<string, number> = {};
   private uidCounter = 0;
   private battles: BattleRuntime[] = [];
@@ -151,6 +154,7 @@ export class Game {
     this.hostId = options.hostId;
     this.settings = options.settings;
     this.callbacks = options.callbacks;
+    this.botDifficulty = options.botDifficulty;
     this.players = options.players.map((p) => new GamePlayer(p.id, p.name, p.isBot));
     this.initPool();
   }
@@ -596,14 +600,14 @@ export class Game {
   }
 
   private runBotTurn(player: GamePlayer): void {
-    const economy = planBotEconomy(player, this.round);
+    const economy = planBotEconomy(player, this.round, this.botDifficulty);
     for (const action of economy) {
       if (action.kind === 'buy' && action.index !== undefined) this.buyUnit(player.id, action.index, true);
       else if (action.kind === 'reroll') this.reroll(player.id, true);
       else if (action.kind === 'xp') this.buyXp(player.id, true);
       else if (action.kind === 'sell' && action.uid) this.sellUnit(player.id, action.uid, true);
     }
-    const placement = planBotPlacement(player);
+    const placement = planBotPlacement(player, this.botDifficulty);
     for (const action of placement) {
       if (action.kind === 'place' && action.uid && action.x !== undefined && action.y !== undefined) {
         this.moveUnit(player.id, action.uid, { type: 'board', x: action.x, y: action.y }, true);
@@ -938,6 +942,7 @@ export class Game {
       placement: p.placement,
       board: p.board.map((u) => ({ uid: u.uid, defId: u.defId, star: u.star, x: u.x, y: u.y })),
       synergies: computeSynergies(p.board),
+      botDifficulty: p.isBot ? this.botDifficulty : undefined,
     }));
 
     let selfView: SelfView | null = null;

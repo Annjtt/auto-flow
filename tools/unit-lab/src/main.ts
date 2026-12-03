@@ -1,5 +1,7 @@
 import { traitIcon } from '../../../src/client/icons';
+import * as UnitSound from '../../../src/client/unitSound.js';
 import { UNIT_BY_ID, UNITS } from '../../../src/shared/content';
+import { TUNING_SOUND_EVENTS, type TuningSoundEventName } from '../../../src/shared/tuning';
 import {
   CLASS_NAMES,
   RACE_NAMES,
@@ -20,6 +22,7 @@ import {
   createDefaultAnimation,
   createDefaultEntry,
   createDefaultModel,
+  createDefaultSound,
   createDefaultState,
   deriveStats,
   escapeHtml,
@@ -347,7 +350,10 @@ function renderStageHud(): void {
   const entry = selectedEntry();
   const stats = entry.stats;
   stageEyebrow.textContent =
-    mode === 'balance' ? 'Баланс и механика' : mode === 'model' ? 'Редактор модели' : 'Редактор анимации';
+    mode === 'balance' ? 'Баланс и механика'
+      : mode === 'model' ? 'Редактор модели'
+      : mode === 'animation' ? 'Редактор анимации'
+      : 'Редактор звуков';
   stageTitle.textContent = mode === 'balance' ? 'Инструмент настройки юнитов' : 'Unit Lab / Preview';
   hudName.textContent = stats.name;
   hudMeta.innerHTML = `
@@ -784,13 +790,73 @@ function renderAnimationInspector(entry: UnitLabEntry): string {
     </section>`;
 }
 
+const SOUND_EVENT_LABELS: Record<TuningSoundEventName, string> = {
+  attack: 'Атака',
+  cast: 'Способность',
+  hit: 'Попадание',
+  death: 'Смерть',
+};
+
+const SOUND_WAVE_OPTIONS = [
+  { value: 'sine', label: 'Sine' },
+  { value: 'triangle', label: 'Triangle' },
+  { value: 'square', label: 'Square' },
+  { value: 'sawtooth', label: 'Sawtooth' },
+];
+
+function renderSoundInspector(entry: UnitLabEntry): string {
+  const style = entry.animation.attackStyle;
+  const groups = TUNING_SOUND_EVENTS.map((event, index) => {
+    const cfg = entry.sound[event];
+    const base = `sound.${event}`;
+    return `
+      <section class="panel-section">
+        <header class="section-head">
+          <span>${escapeHtml(SOUND_EVENT_LABELS[event])}</span>
+          <small>0${index + 1}</small>
+        </header>
+        <div class="field-grid two">
+          <label class="check-field">
+            <input type="checkbox" data-path="${base}.enabled" data-type="boolean" ${cfg.enabled ? 'checked' : ''} />
+            <span><b>Включён</b><small>Проигрывать этот звук</small></span>
+          </label>
+          <div class="control-row compact">
+            <button type="button" class="btn small" data-action="preview-sound" data-sound-event="${event}">Прослушать</button>
+          </div>
+        </div>
+        <div class="field-grid two">
+          ${selectField(`${base}.wave`, 'Волна', cfg.wave, SOUND_WAVE_OPTIONS)}
+        </div>
+        <div class="controls">
+          ${sliderOnly(`${base}.freq`, 'Частота', cfg.freq, 30, 4000, 1, 'Hz')}
+          ${sliderOnly(`${base}.freqEnd`, 'Конечная частота', cfg.freqEnd, 30, 4000, 1, 'Hz')}
+          ${sliderOnly(`${base}.duration`, 'Длительность', cfg.duration, 0.02, 1.5, 0.01, 's')}
+          ${sliderOnly(`${base}.gain`, 'Громкость', cfg.gain, 0, 0.06, 0.001)}
+          ${sliderOnly(`${base}.filter`, 'Фильтр', cfg.filter, 100, 8000, 10, 'Hz')}
+          ${sliderOnly(`${base}.noise`, 'Шум', cfg.noise, 0, 0.06, 0.001)}
+          ${sliderOnly(`${base}.noiseFilter`, 'Фильтр шума', cfg.noiseFilter, 100, 8000, 10, 'Hz')}
+        </div>
+      </section>`;
+  }).join('');
+
+  return `
+    <section class="panel-section">
+      <header class="section-head"><span>Звуки юнита</span><small>${escapeHtml(style)}</small></header>
+      <p class="section-hint">Отдельный модуль звуков юнита. Настройки сохраняются в tuning и используются в игре для атаки, способности, попадания и смерти.</p>
+    </section>
+    ${groups}
+    <section class="panel-section danger-zone">
+      <button type="button" class="btn subtle full" data-action="reset-sound">Сбросить звуки к исходным</button>
+    </section>`;
+}
+
 function renderInspector(): void {
   const entry = selectedEntry();
   const header = `
     <div class="inspector-head">
       <div>
         <span class="eyebrow">Инспектор</span>
-        <h2>${mode === 'balance' ? 'Баланс' : mode === 'model' ? 'Модель' : 'Анимация'}</h2>
+        <h2>${mode === 'balance' ? 'Баланс' : mode === 'model' ? 'Модель' : mode === 'animation' ? 'Анимация' : 'Звуки'}</h2>
       </div>
       <div class="inspector-head-actions">
         <button type="button" class="btn small subtle" data-action="reset-unit">Сброс юнита</button>
@@ -798,7 +864,8 @@ function renderInspector(): void {
     </div>`;
   if (mode === 'balance') inspector.innerHTML = header + renderBalanceInspector(entry);
   else if (mode === 'model') inspector.innerHTML = header + renderModelInspector(entry);
-  else inspector.innerHTML = header + renderAnimationInspector(entry);
+  else if (mode === 'animation') inspector.innerHTML = header + renderAnimationInspector(entry);
+  else inspector.innerHTML = header + renderSoundInspector(entry);
 }
 
 function revealSelectedPart(): void {
@@ -822,7 +889,7 @@ function syncPreview(): void {
   if (!preview) return;
   const def = selectedDef();
   const entry = selectedEntry();
-  preview.setUnit(unitDefFromEntry(def, entry), entry.model, entry.animation, star);
+  preview.setUnit(unitDefFromEntry(def, entry), entry.model, entry.animation, star, entry.sound);
   preview.setAutoFight(autoFight);
   preview.setPaused(paused);
   preview.setTurntable(turntable);
@@ -905,6 +972,7 @@ function applyEntryChange(path: string, options: { rerender?: boolean; previewMo
   }
   if (options.previewModel && preview) preview.setModel(entry.model);
   if (options.previewAnimation && preview) preview.setAnimation(entry.animation);
+  if (path.startsWith('sound.') && preview) preview.setSound(entry.sound);
   if (options.rerender) {
     renderInspector();
     updateControlStates();
@@ -1060,6 +1128,22 @@ inspector.addEventListener('click', (event) => {
     updateModifiedCount();
     scheduleSave();
     showToast('Анимация сброшена.');
+  } else if (action === 'reset-sound') {
+    const entry = selectedEntry();
+    entry.sound = createDefaultSound(selectedDef());
+    renderInspector();
+    updateModifiedCount();
+    scheduleSave();
+    showToast('Звуки сброшены.');
+  } else if (action === 'preview-sound') {
+    const soundEvent = target.closest<HTMLElement>('[data-action="preview-sound"]')?.dataset.soundEvent as TuningSoundEventName | undefined;
+    if (soundEvent) {
+      UnitSound.initUnitSoundUnlock();
+      UnitSound.setUnitSoundMuted(false);
+      UnitSound.setUnitSoundEnabled(true);
+      UnitSound.setUnitSoundVolume(1);
+      UnitSound.previewUnitSoundEvent(soundEvent, selectedEntry().sound, selectedEntry().animation.attackStyle);
+    }
   } else if (action === 'reset-part' && selectedPart) {
     const entry = selectedEntry();
     delete entry.model.parts[selectedPart];
@@ -1285,7 +1369,7 @@ async function saveJsonFile(payload: string, filename: string): Promise<void> {
 
 byId('exportBtn').addEventListener('click', async () => {
   flushSave();
-  const filename = `auto-flow-unit-lab-${new Date().toISOString().slice(0, 10)}.json`;
+  const filename = `after-chess-unit-lab-${new Date().toISOString().slice(0, 10)}.json`;
   await saveJsonFile(JSON.stringify(state, null, 2), filename);
 });
 
@@ -1370,6 +1454,10 @@ async function seedStateFromServer(): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+  UnitSound.initUnitSoundUnlock();
+  UnitSound.setUnitSoundMuted(false);
+  UnitSound.setUnitSoundEnabled(true);
+  UnitSound.setUnitSoundVolume(1);
   await seedStateFromServer();
   selectedId = UNITS[0].id;
   selectedPart = null;

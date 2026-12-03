@@ -1,5 +1,5 @@
 ﻿export function initSoundUnlock(): void;
-export function tone(freq: number, dur: number, type: OscillatorType, gain: number, delay?: number, slide?: number, filterFreq?: number): void;
+export function tone(freq: number, dur: number, type: OscillatorType, gain: number, delay?: number, slide?: number, filterFreq?: number, category?: 'ui' | 'hover' | 'unit'): void;
 export function tick(): void;
 export function blip(): void;
 export function clickSoft(): void;
@@ -21,6 +21,10 @@ export function warn(): void;
 export function starUp(): void;
 export function shopCall(): void;
 export function countdownTick(second?: number): void;
+export function setSfxVolume(category: 'ui' | 'hover' | 'unit', value: number): void;
+export function setSfxEnabled(category: 'ui' | 'hover' | 'unit', value: boolean): void;
+export function getSfxVolume(category: 'ui' | 'hover' | 'unit'): number;
+export function getSfxEnabled(category: 'ui' | 'hover' | 'unit'): boolean;
 export function isMuted(): boolean;
 export function setMuted(value: boolean): boolean;
 export function toggleMuted(): boolean;
