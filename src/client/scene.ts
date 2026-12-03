@@ -750,14 +750,43 @@ export class ArenaScene {
     this.battleRound = 0;
   }
 
-  updatePrep(units: UnitView[], selectedUid: string | null): void {
+  updatePrep(units: UnitView[], selectedUid: string | null, enemyUnits: UnitView[] = []): void {
     this.preparing = true;
-    const active = new Set(units.map((u) => u.uid));
+    const active = new Set([...units, ...enemyUnits].map((u) => u.uid));
     for (const [uid, visual] of this.unitVisuals) {
       if (!active.has(uid)) {
         visual.root.dispose();
         this.unitVisuals.delete(uid);
       }
+    }
+    for (const enemy of enemyUnits) {
+      // The battle sim mirrors team 1 into the near half, so the tower preview
+      // uses the same transform as combat to avoid a visual jump.
+      const x = 7 - enemy.x;
+      const y = 7 - enemy.y;
+      let visual = this.unitVisuals.get(enemy.uid);
+      if (!visual || visual.defId !== enemy.defId || visual.star !== enemy.star) {
+        if (visual) visual.root.dispose();
+        visual = this.createUnitVisual({ ...enemy, x, y }, 1);
+        this.unitVisuals.set(enemy.uid, visual);
+      }
+      visual.target = new Vector3(x - 3.5, 0, y - 3.5);
+      visual.root.position = visual.target.clone();
+      visual.leap = null;
+      visual.leapKey = null;
+      visual.facingTarget = 0;
+      visual.model.body.rotation.y = 0;
+      visual.root.setEnabled(true);
+      visual.hpTarget = 1;
+      visual.hpDisplay = 1;
+      visual.hpTrailRatio = 1;
+      visual.manaTarget = 0;
+      visual.manaDisplay = 0;
+      visual.selection.setEnabled(false);
+      visual.selected = false;
+      visual.attackTimer = 0;
+      visual.castTimer = 0;
+      this.applyMeters(visual);
     }
     for (const unit of units) {
       let visual = this.unitVisuals.get(unit.uid);

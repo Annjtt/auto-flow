@@ -12,6 +12,8 @@ import {
   type ServerMessage,
 } from '../shared/types';
 import { Game } from './game';
+import { TOWER_MAX_HEARTS, TOWER_PREP_SECONDS, TOWER_STARTING_GOLD } from '../shared/tower';
+import { TowerGame } from './tower';
 
 export interface Session {
   id: string;
@@ -20,6 +22,8 @@ export interface Session {
   profileLevel: number;
   ws: WebSocket | null;
   roomCode?: string;
+  /** Highest tower floor this session has ever cleared (anti-farm baseline). */
+  towerBestFloor?: number;
 }
 
 interface Seat {
@@ -38,7 +42,7 @@ interface Room {
   hostId: string;
   settings: LobbySettings;
   seats: Seat[];
-  game: Game | null;
+  game: Game | TowerGame | null;
   createdAt: number;
   finishedAt: number | null;
 }
@@ -161,6 +165,10 @@ export class RoomManager {
         this.sendRoom(activeRoom, session.id);
         const snapshot = activeRoom.game?.getBattleSnapshotFor(session.id);
         if (snapshot) this.send(session, { type: 'battle', battle: snapshot });
+        if (activeRoom.game instanceof TowerGame) {
+          const summary = activeRoom.game.getFinishedSummary();
+          if (summary) this.send(session, { type: 'tower_over', summary });
+        }
         this.broadcastRoom(activeRoom);
       }
     }
@@ -265,6 +273,10 @@ export class RoomManager {
       case 'sell_unit':
         game.sellUnit(session.id, message.uid);
         break;
+      case 'tower_choose_relic':
+        if (game instanceof TowerGame) game.chooseRelic(session.id, message.relicId);
+        else this.error(session, 'Реликвии доступны только в Башне.');
+        break;
       case 'surrender':
         game.surrender(session.id);
         break;
@@ -328,22 +340,25 @@ export class RoomManager {
 
   private quickPlay(session: Session, message: Extract<ClientMessage, { type: 'quick_play' }>): void {
     if (session.roomCode) return this.error(session, 'Сначала покиньте текущее лобби.');
+    if (message.preset === 'tower') {
+      this.startTowerRun(session, message);
+      return;
+    }
     const code = this.newCode();
-    const tower = message.preset === 'tower';
-    const maxPlayers = clamp(message.maxPlayers, 2, 8, tower ? 8 : 6);
+    const maxPlayers = clamp(message.maxPlayers, 2, 8, 6);
     const settings = sanitizeSettings({
       ...DEFAULT_SETTINGS,
       maxPlayers,
       aiFill: true,
       privateLobby: true,
-      prepSeconds: tower ? 24 : 30,
-      startingLives: tower ? 10 : 30,
-      startingGold: tower ? 8 : DEFAULT_SETTINGS.startingGold,
-      maxRounds: tower ? 15 : 24,
+      prepSeconds: 30,
+      startingLives: 30,
+      startingGold: DEFAULT_SETTINGS.startingGold,
+      maxRounds: 24,
     });
     const room: Room = {
       code,
-      name: tower ? `Башня ${code}` : `Быстрый бой ${code}`,
+      name: `Быстрый бой ${code}`,
       hostId: session.id,
       settings,
       seats: [
@@ -363,6 +378,89 @@ export class RoomManager {
     session.roomCode = code;
     this.fillBots(room);
     this.startGame(room, true);
+  }
+
+  private startTowerRun(
+    session: Session,
+    message: Extract<ClientMessage, { type: 'quick_play' }>,
+  ): void {
+    const code = this.newCode();
+    const requestedBest =
+      typeof message.towerBestFloor === 'number' && Number.isFinite(message.towerBestFloor)
+        ? Math.max(0, Math.floor(message.towerBestFloor))
+        : 0;
+    const bestFloor = Math.max(session.towerBestFloor ?? 0, requestedBest);
+    session.towerBestFloor = bestFloor;
+    const settings = sanitizeSettings({
+      ...DEFAULT_SETTINGS,
+      maxPlayers: 1,
+      aiFill: false,
+      privateLobby: true,
+      prepSeconds: TOWER_PREP_SECONDS,
+      startingLives: TOWER_MAX_HEARTS,
+      startingGold: TOWER_STARTING_GOLD,
+      maxRounds: 0,
+    });
+    // Tower settings are intentionally outside the lobby sliders: one player,
+    // three hearts and no round cap.
+    settings.maxPlayers = 1;
+    settings.startingLives = TOWER_MAX_HEARTS;
+    settings.startingGold = TOWER_STARTING_GOLD;
+    settings.prepSeconds = TOWER_PREP_SECONDS;
+    settings.maxRounds = 0;
+
+    const room: Room = {
+      code,
+      name: `Башня ${code}`,
+      hostId: session.id,
+      settings,
+      seats: [
+        {
+          id: session.id,
+          name: session.name,
+          isBot: false,
+          ready: true,
+          connected: true,
+        },
+      ],
+      game: null,
+      createdAt: Date.now(),
+      finishedAt: null,
+    };
+    this.rooms.set(code, room);
+    session.roomCode = code;
+    const roomRef = room;
+    room.game = new TowerGame({
+      code,
+      roomName: room.name,
+      hostId: session.id,
+      player: { id: session.id, name: session.name, isBot: false },
+      settings,
+      bestFloor,
+      callbacks: {
+        roomUpdate: () => this.broadcastRoom(roomRef),
+        sendBattle: (playerId, snapshot) => {
+          const target = this.sessions.get(playerId);
+          if (target) this.send(target, { type: 'battle', battle: snapshot });
+        },
+        towerOver: (playerId, summary) => {
+          session.towerBestFloor = Math.max(session.towerBestFloor ?? 0, summary.floorsCleared);
+          roomRef.finishedAt = Date.now();
+          const target = this.sessions.get(playerId);
+          if (target && target.roomCode === roomRef.code) {
+            this.send(target, { type: 'tower_over', summary });
+          }
+        },
+        toast: (playerId, text) => {
+          const target = this.sessions.get(playerId);
+          if (target) this.send(target, { type: 'toast', message: text });
+        },
+        isConnected: (playerId) => roomRef.seats.find((s) => s.id === playerId)?.connected ?? false,
+      },
+    });
+    room.game.start();
+    this.broadcastRoom(room);
+    this.broadcastLobbyList();
   }
 
   private joinLobby(session: Session, rawCode: unknown): void {

@@ -1035,6 +1035,367 @@ function buildUnit(ctx: ModelContext, def: UnitDef, palette: UnitPalette, body: 
       built.height = 1.72;
       break;
     }
+    case 'tw_ash_squire': {
+      cyl(body, 'torso', bodyMat, 0.34, 0.46, 0.48, 0, 0.4, 0);
+      box(body, 'belt', accentMat, 0.42, 0.08, 0.32, 0, 0.21, 0);
+      sphere(body, 'head', bodyMat, 0.3, 0, 0.76, 0);
+      sphere(body, 'helmet', accentMat, 0.35, 0, 0.8, 0, 1, 0.66, 1);
+      box(body, 'crest', glowMat, 0.06, 0.22, 0.1, 0, 1.03, -0.02);
+      box(body, 'pauldron', accentMat, 0.52, 0.1, 0.32, 0, 0.61, 0);
+      box(body, 'shield', accentMat, 0.1, 0.4, 0.34, -0.32, 0.45, 0.03);
+      sphere(body, 'shieldBoss', glowMat, 0.09, -0.38, 0.46, 0.04);
+      const weapon = node(body, 'weapon', 0.3, 0.55, 0.05);
+      cyl(weapon, 'spear', woodMat, 0.035, 0.045, 1.08, 0, 0.3, 0);
+      box(weapon, 'spearhead', metalMat, 0.07, 0.22, 0.04, 0, 0.92, 0);
+      box(weapon, 'ember', glowMat, 0.05, 0.06, 0.05, 0, 0.8, 0);
+      boot(body, -0.14, darkMat);
+      boot(body, 0.14, darkMat);
+      built.weapon = weapon;
+      built.attackStyle = 'melee';
+      built.height = 1.5;
+      break;
+    }
+    case 'tw_rust_marauder': {
+      box(body, 'torso', bodyMat, 0.5, 0.44, 0.4, 0, 0.44, 0);
+      box(body, 'chest', accentMat, 0.34, 0.24, 0.06, 0, 0.46, 0.22);
+      box(body, 'head', metalMat, 0.3, 0.24, 0.26, 0, 0.78, 0);
+      box(body, 'visor', glowMat, 0.24, 0.06, 0.03, 0, 0.8, 0.14);
+      box(body, 'pauldron', accentMat, 0.24, 0.16, 0.32, -0.32, 0.64, 0);
+      cyl(body, 'boiler', accentMat, 0.26, 0.28, 0.42, 0.22, 0.55, -0.2);
+      cyl(body, 'chimney', metalMat, 0.08, 0.11, 0.3, 0.22, 0.86, -0.2);
+      const weapon = node(body, 'weapon', 0.36, 0.55, 0.05);
+      cyl(weapon, 'shaft', woodMat, 0.04, 0.05, 0.62, 0, 0.16, 0);
+      box(weapon, 'hammer', metalMat, 0.22, 0.2, 0.34, 0, 0.48, 0);
+      box(weapon, 'hammerCore', glowMat, 0.1, 0.1, 0.36, 0, 0.48, 0);
+      const offhand = node(body, 'offhand', -0.34, 0.55, 0.05);
+      box(offhand, 'shield', accentMat, 0.1, 0.4, 0.36, 0, -0.02, 0);
+      torus(offhand, 'rune', glowMat, 0.22, 0.02, 0.07, -0.02, 0, Math.PI / 2, 0, 0);
+      for (const sx of [-1, 1]) {
+        box(body, 'leg', darkMat, 0.14, 0.3, 0.16, sx * 0.16, 0.16, 0.04);
+        box(body, 'boot', metalMat, 0.17, 0.12, 0.24, sx * 0.16, 0.08, 0.05);
+      }
+      built.weapon = weapon;
+      built.offhand = offhand;
+      built.attackStyle = 'melee';
+      built.height = 1.62;
+      break;
+    }
+    case 'tw_bone_piper': {
+      cyl(body, 'robe', bodyMat, 0.24, 0.56, 0.66, 0, 0.38, 0);
+      torus(body, 'rune', glowMat, 0.62, 0.025, 0, 0.16, 0);
+      sphere(body, 'skull', bodyMat, 0.28, 0, 0.82, 0, 1, 0.95, 1);
+      sphere(body, 'eyeL', glowMat, 0.055, -0.07, 0.84, 0.13);
+      sphere(body, 'eyeR', glowMat, 0.055, 0.07, 0.84, 0.13);
+      box(body, 'jaw', darkMat, 0.17, 0.07, 0.14, 0, 0.72, 0.09);
+      cyl(body, 'hood', accentMat, 0.03, 0.36, 0.3, 0, 1, -0.04, 0, 0, 0, 7);
+      const weapon = node(body, 'weapon', 0.3, 0.62, 0.1);
+      cyl(weapon, 'flute', woodMat, 0.025, 0.03, 0.58, 0, 0.02, 0.12, Math.PI / 2, 0, 0, 8);
+      for (let i = 0; i < 4; i++) {
+        sphere(weapon, 'hole', darkMat, 0.028, 0, 0.035, 0.02 + i * 0.09);
+      }
+      for (let i = 0; i < 3; i++) {
+        const note = sphere(body, 'note', glowMat, 0.055, 0.34 + i * 0.09, 0.86 + i * 0.1, 0.2 + i * 0.05);
+        note.visibility = 0.7;
+      }
+      boot(body, -0.14, darkMat);
+      boot(body, 0.14, darkMat);
+      built.weapon = weapon;
+      built.attackStyle = 'magic';
+      built.height = 1.5;
+      break;
+    }
+    case 'tw_gloom_stalker': {
+      cyl(body, 'torso', bodyMat, 0.27, 0.36, 0.48, 0, 0.4, 0);
+      box(body, 'belt', accentMat, 0.32, 0.06, 0.24, 0, 0.2, 0);
+      sphere(body, 'head', bodyMat, 0.28, 0, 0.74, 0, 1, 1.05, 1);
+      cyl(body, 'hood', accentMat, 0.06, 0.38, 0.3, 0, 0.91, -0.03, 0, 0, 0, 7);
+      box(body, 'cape', accentMat, 0.36, 0.56, 0.05, 0, 0.42, -0.22, 0.16, 0, 0);
+      box(body, 'pauldron', accentMat, 0.4, 0.08, 0.26, 0, 0.59, 0);
+      const weapon = node(body, 'weapon', 0.27, 0.52, 0.06);
+      box(weapon, 'dagger', metalMat, 0.035, 0.34, 0.06, 0, 0.18, 0);
+      box(weapon, 'guard', accentMat, 0.14, 0.035, 0.04, 0, 0, 0);
+      const offhand = node(body, 'offhand', -0.27, 0.52, 0.06);
+      box(offhand, 'dagger', metalMat, 0.035, 0.32, 0.06, 0, 0.16, 0);
+      box(offhand, 'guard', accentMat, 0.14, 0.035, 0.04, 0, 0, 0);
+      boot(body, -0.13, darkMat);
+      boot(body, 0.13, darkMat);
+      built.weapon = weapon;
+      built.offhand = offhand;
+      built.attackStyle = 'melee';
+      built.height = 1.46;
+      break;
+    }
+    case 'tw_cinder_hound': {
+      box(body, 'torso', bodyMat, 0.38, 0.3, 0.72, 0, 0.42, 0);
+      box(body, 'chest', accentMat, 0.32, 0.22, 0.22, 0, 0.44, 0.3);
+      const head = node(body, 'headPivot', 0, 0.56, 0.46);
+      box(head, 'skull', bodyMat, 0.28, 0.22, 0.3, 0, 0, 0);
+      box(head, 'snout', bodyMat, 0.2, 0.14, 0.24, 0, -0.04, 0.24);
+      box(head, 'jaw', darkMat, 0.18, 0.05, 0.22, 0, -0.1, 0.24);
+      sphere(head, 'eyeL', glowMat, 0.055, -0.08, 0.03, 0.14);
+      sphere(head, 'eyeR', glowMat, 0.055, 0.08, 0.03, 0.14);
+      cyl(head, 'earL', accentMat, 0, 0.04, 0.18, -0.1, 0.14, -0.03, 0.4, 0, -0.3, 4);
+      cyl(head, 'earR', accentMat, 0, 0.04, 0.18, 0.1, 0.14, -0.03, 0.4, 0, 0.3, 4);
+      sphere(head, 'ember', glowMat, 0.12, 0, -0.06, 0.38);
+      for (const sx of [-1, 1]) {
+        for (const sz of [0.22, -0.22]) {
+          box(body, 'leg', bodyMat, 0.1, 0.3, 0.11, sx * 0.17, 0.18, sz, sz > 0 ? 0.2 : -0.2, 0, 0);
+        }
+      }
+      const tail = node(body, 'tail', 0, 0.48, -0.4);
+      for (let i = 0; i < 3; i++) {
+        box(tail, 'tailBone', bodyMat, 0.08 - i * 0.015, 0.07, 0.22, 0, -i * 0.04, -0.16 - i * 0.18, -0.12, 0, 0);
+      }
+      built.head = head;
+      built.glow = sphere(head, 'aura', glowMat, 0.22, 0, -0.04, 0.4) as Mesh;
+      built.glow.visibility = 0.2;
+      built.attackStyle = 'beast';
+      built.height = 1.25;
+      break;
+    }
+    case 'tw_gear_warden': {
+      box(body, 'torso', bodyMat, 0.48, 0.42, 0.42, 0, 0.44, 0);
+      box(body, 'chest', accentMat, 0.36, 0.26, 0.07, 0, 0.46, 0.23);
+      box(body, 'head', metalMat, 0.3, 0.24, 0.28, 0, 0.78, 0);
+      box(body, 'visor', glowMat, 0.24, 0.06, 0.03, 0, 0.8, 0.15);
+      box(body, 'pauldron', accentMat, 0.55, 0.12, 0.34, 0, 0.65, 0);
+      for (const sx of [-1, 1]) {
+        box(body, 'leg', metalMat, 0.16, 0.32, 0.18, sx * 0.16, 0.17, 0.03);
+        box(body, 'boot', darkMat, 0.2, 0.12, 0.26, sx * 0.16, 0.08, 0.05);
+      }
+      const weapon = node(body, 'weapon', 0.34, 0.55, 0.05);
+      cyl(weapon, 'haft', woodMat, 0.04, 0.05, 0.5, 0, 0.14, 0);
+      box(weapon, 'mace', metalMat, 0.2, 0.22, 0.28, 0, 0.42, 0);
+      sphere(weapon, 'core', glowMat, 0.1, 0, 0.42, 0.16);
+      const offhand = node(body, 'offhand', -0.38, 0.52, 0.06);
+      box(offhand, 'shield', accentMat, 0.12, 0.58, 0.48, 0, 0, 0);
+      torus(offhand, 'gear', glowMat, 0.34, 0.028, 0.07, 0, 0, 0, Math.PI / 2, 0);
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2;
+        box(offhand, 'tooth', metalMat, 0.06, 0.06, 0.05, 0.07 + Math.cos(angle) * 0.19, Math.sin(angle) * 0.19, 0.02, 0, 0, angle);
+      }
+      built.weapon = weapon;
+      built.offhand = offhand;
+      built.attackStyle = 'melee';
+      built.height = 1.68;
+      break;
+    }
+    case 'tw_grave_templar': {
+      cyl(body, 'spine', bodyMat, 0.18, 0.26, 0.5, 0, 0.44, 0);
+      for (let i = 0; i < 3; i++) {
+        torus(body, 'rib', accentMat, 0.38 - i * 0.03, 0.022, 0, 0.57 - i * 0.11, 0);
+      }
+      sphere(body, 'skull', bodyMat, 0.3, 0, 0.82, 0, 1, 0.95, 1);
+      box(body, 'jaw', bodyMat, 0.2, 0.08, 0.17, 0, 0.7, 0.09);
+      sphere(body, 'eyeL', glowMat, 0.055, -0.075, 0.84, 0.14);
+      sphere(body, 'eyeR', glowMat, 0.055, 0.075, 0.84, 0.14);
+      sphere(body, 'helmet', accentMat, 0.36, 0, 0.87, 0, 1, 0.6, 1);
+      box(body, 'crest', glowMat, 0.06, 0.24, 0.1, 0, 1.05, -0.03);
+      box(body, 'pauldron', accentMat, 0.58, 0.12, 0.36, 0, 0.66, 0);
+      box(body, 'cape', accentMat, 0.44, 0.64, 0.05, 0, 0.42, -0.24, 0.14, 0, 0);
+      box(body, 'shield', accentMat, 0.1, 0.46, 0.36, -0.34, 0.47, 0.03);
+      box(body, 'shieldCrossV', glowMat, 0.04, 0.3, 0.05, -0.4, 0.47, 0.03);
+      box(body, 'shieldCrossH', glowMat, 0.04, 0.06, 0.24, -0.4, 0.55, 0.03);
+      const weapon = node(body, 'weapon', 0.34, 0.58, 0.05);
+      cyl(weapon, 'grip', woodMat, 0.035, 0.04, 0.22, 0, 0.02, 0);
+      box(weapon, 'guard', accentMat, 0.26, 0.04, 0.06, 0, 0.14, 0);
+      box(weapon, 'blade', metalMat, 0.08, 0.66, 0.05, 0, 0.47, 0);
+      box(weapon, 'bladeGlow', glowMat, 0.03, 0.56, 0.06, 0, 0.47, 0);
+      boot(body, -0.15, metalMat);
+      boot(body, 0.15, metalMat);
+      built.weapon = weapon;
+      built.attackStyle = 'melee';
+      built.height = 1.6;
+      break;
+    }
+    case 'tw_star_oracle': {
+      cyl(body, 'robe', bodyMat, 0.24, 0.56, 0.66, 0, 0.38, 0);
+      torus(body, 'rune', glowMat, 0.62, 0.025, 0, 0.16, 0);
+      sphere(body, 'head', bodyMat, 0.28, 0, 0.8, 0);
+      cyl(body, 'hood', accentMat, 0.04, 0.4, 0.34, 0, 0.97, -0.03, 0, 0, 0, 7);
+      box(body, 'sash', accentMat, 0.38, 0.06, 0.28, 0, 0.34, 0);
+      const weapon = node(body, 'weapon', 0.32, 0.5, 0.07);
+      cyl(weapon, 'staff', woodMat, 0.035, 0.045, 0.94, 0, 0.38, 0);
+      const star = sphere(weapon, 'star', glowMat, 0.2, 0, 0.9, 0);
+      star.scaling.set(1, 1.35, 1);
+      torus(weapon, 'starRing', glowMat, 0.32, 0.016, 0, 0.9, 0, Math.PI / 2, 0, 0);
+      torus(body, 'halo', glowMat, 0.44, 0.018, 0, 1.08, 0, Math.PI / 2, 0, 0);
+      for (let i = 0; i < 3; i++) {
+        const angle = (i / 3) * Math.PI * 2;
+        sphere(body, 'orbit', glowMat, 0.06, Math.cos(angle) * 0.4, 0.6 + Math.sin(angle * 2) * 0.08, Math.sin(angle) * 0.4);
+      }
+      built.weapon = weapon;
+      built.glow = sphere(weapon, 'aura', glowMat, 0.36, 0, 0.9, 0) as Mesh;
+      built.glow.scaling.setAll(0.85);
+      built.glow.visibility = 0.22;
+      built.attackStyle = 'magic';
+      built.hover = 0.09;
+      built.height = 1.58;
+      break;
+    }
+    case 'tw_plague_bearer': {
+      cyl(body, 'robe', bodyMat, 0.22, 0.5, 0.58, 0, 0.38, 0);
+      sphere(body, 'skull', bodyMat, 0.26, 0, 0.76, 0, 1, 0.95, 1);
+      sphere(body, 'eyeL', glowMat, 0.05, -0.065, 0.78, 0.12);
+      sphere(body, 'eyeR', glowMat, 0.05, 0.065, 0.78, 0.12);
+      box(body, 'jaw', darkMat, 0.16, 0.06, 0.13, 0, 0.67, 0.08);
+      cyl(body, 'hood', accentMat, 0.03, 0.36, 0.3, 0, 0.93, -0.03, 0, 0, 0, 7);
+      const weapon = node(body, 'weapon', 0.3, 0.55, 0.1);
+      box(weapon, 'stock', woodMat, 0.06, 0.06, 0.56, 0, 0.02, 0.06);
+      box(weapon, 'bowL', accentMat, 0.28, 0.04, 0.05, -0.15, 0.08, 0.18, 0, 0, 0.5);
+      box(weapon, 'bowR', accentMat, 0.28, 0.04, 0.05, 0.15, 0.08, 0.18, 0, 0, -0.5);
+      box(weapon, 'string', glowMat, 0.012, 0.32, 0.012, 0, 0.08, 0.18);
+      box(weapon, 'bolt', metalMat, 0.022, 0.022, 0.34, 0, 0.08, 0.28);
+      cyl(body, 'censer', accentMat, 0.11, 0.15, 0.2, -0.24, 0.55, -0.12, 0, 0, -0.3);
+      sphere(body, 'fume', glowMat, 0.16, -0.24, 0.72, -0.14);
+      built.weapon = weapon;
+      built.glow = body.getChildMeshes().find((mesh) => mesh.name.includes('-fume-')) as Mesh | undefined ?? null;
+      built.attackStyle = 'ranged';
+      built.height = 1.48;
+      break;
+    }
+    case 'tw_void_herald': {
+      cyl(body, 'torso', bodyMat, 0.28, 0.4, 0.52, 0, 0.4, 0);
+      box(body, 'belt', accentMat, 0.34, 0.06, 0.26, 0, 0.19, 0);
+      sphere(body, 'head', bodyMat, 0.28, 0, 0.76, 0);
+      cyl(body, 'hood', accentMat, 0.05, 0.36, 0.3, 0, 0.92, -0.03, 0, 0, 0, 7);
+      box(body, 'cape', accentMat, 0.4, 0.66, 0.05, 0, 0.4, -0.24, 0.18, 0, 0);
+      const weapon = node(body, 'weapon', 0.3, 0.54, 0.08);
+      torus(weapon, 'bow', accentMat, 0.44, 0.024, 0, 0.04, 0, Math.PI / 2, 0, 0);
+      box(weapon, 'string', glowMat, 0.012, 0.44, 0.012, 0, 0.04, 0);
+      box(weapon, 'arrow', woodMat, 0.02, 0.02, 0.38, 0, 0.04, 0.16);
+      sphere(weapon, 'voidTip', glowMat, 0.08, 0, 0.04, 0.36);
+      cyl(body, 'quiver', accentMat, 0.12, 0.1, 0.4, -0.2, 0.54, -0.16, 0.22, 0, -0.25);
+      for (let i = 0; i < 3; i++) {
+        box(body, 'quiverArrow', woodMat, 0.015, 0.24, 0.015, -0.24 + i * 0.04, 0.78, -0.2, 0.22, 0, 0);
+      }
+      built.weapon = weapon;
+      built.glow = sphere(weapon, 'aura', glowMat, 0.2, 0, 0.04, 0.38) as Mesh;
+      built.glow.visibility = 0.24;
+      built.attackStyle = 'ranged';
+      built.height = 1.52;
+      break;
+    }
+    case 'tw_furnace_tyrant': {
+      cyl(body, 'torso', bodyMat, 0.46, 0.62, 0.6, 0, 0.46, 0);
+      box(body, 'furnace', darkMat, 0.5, 0.3, 0.42, 0, 0.48, 0.06);
+      box(body, 'furnaceGlow', glowMat, 0.32, 0.16, 0.03, 0, 0.48, 0.29);
+      sphere(body, 'head', bodyMat, 0.34, 0, 0.86, 0.02);
+      sphere(body, 'eyeL', glowMat, 0.065, -0.09, 0.88, 0.18);
+      sphere(body, 'eyeR', glowMat, 0.065, 0.09, 0.88, 0.18);
+      cyl(body, 'hornL', accentMat, 0, 0.07, 0.34, -0.16, 1.03, 0, 0.4, 0, -0.5, 4);
+      cyl(body, 'hornR', accentMat, 0, 0.07, 0.34, 0.16, 1.03, 0, 0.4, 0, 0.5, 4);
+      box(body, 'pauldron', accentMat, 0.7, 0.14, 0.42, 0, 0.68, 0);
+      for (const sx of [-1, 1]) {
+        const wing = node(body, 'wing', sx * 0.12, 0.66, -0.2);
+        box(wing, 'membrane', wingMat, 0.36, 0.04, 0.3, sx * 0.2, 0.03, -0.16, 0, 0, sx * 0.2);
+        box(wing, 'bone', accentMat, 0.3, 0.04, 0.06, sx * 0.18, 0.06, -0.04, 0, 0, sx * 0.15);
+        built.wings.push({ node: wing, baseZ: 0, sign: sx });
+      }
+      const weapon = node(body, 'weapon', 0.42, 0.62, 0.06);
+      cyl(weapon, 'haft', woodMat, 0.045, 0.055, 0.8, 0, 0.2, 0);
+      box(weapon, 'axe', metalMat, 0.3, 0.36, 0.08, 0.12, 0.56, 0, 0, 0, 0.1);
+      box(weapon, 'axeGlow', glowMat, 0.2, 0.26, 0.09, 0.14, 0.56, 0, 0, 0, 0.1);
+      boot(body, -0.2, darkMat);
+      boot(body, 0.2, darkMat);
+      built.weapon = weapon;
+      built.attackStyle = 'melee';
+      built.height = 1.82;
+      break;
+    }
+    case 'tw_nightmare': {
+      box(body, 'torso', bodyMat, 0.5, 0.38, 0.82, 0, 0.5, 0);
+      box(body, 'chest', accentMat, 0.4, 0.26, 0.26, 0, 0.52, 0.34);
+      const head = node(body, 'headPivot', 0, 0.66, 0.52);
+      box(head, 'skull', bodyMat, 0.34, 0.26, 0.34, 0, 0, 0);
+      box(head, 'snout', bodyMat, 0.24, 0.16, 0.26, 0, -0.05, 0.28);
+      box(head, 'jaw', darkMat, 0.22, 0.06, 0.24, 0, -0.12, 0.28);
+      sphere(head, 'eyeL', glowMat, 0.07, -0.1, 0.04, 0.18);
+      sphere(head, 'eyeR', glowMat, 0.07, 0.1, 0.04, 0.18);
+      cyl(head, 'hornL', accentMat, 0, 0.06, 0.3, -0.14, 0.2, -0.02, 0.5, 0, -0.45, 4);
+      cyl(head, 'hornR', accentMat, 0, 0.06, 0.3, 0.14, 0.2, -0.02, 0.5, 0, 0.45, 4);
+      sphere(head, 'maw', glowMat, 0.16, 0, -0.08, 0.42);
+      for (const sx of [-1, 1]) {
+        for (const sz of [0.28, -0.28]) {
+          box(body, 'leg', bodyMat, 0.13, 0.38, 0.14, sx * 0.22, 0.22, sz, sz > 0 ? 0.22 : -0.22, 0, 0);
+          claw(body, 'claw', sx * 0.22, 0.06, sz > 0 ? 0.34 : -0.34, accentMat, sx);
+        }
+        const wing = node(body, 'wing', sx * 0.16, 0.78, -0.12);
+        box(wing, 'membrane', wingMat, 0.48, 0.04, 0.4, sx * 0.26, 0.04, -0.22, 0, 0, sx * 0.18);
+        box(wing, 'bone', accentMat, 0.4, 0.05, 0.07, sx * 0.24, 0.08, -0.06, 0, 0, sx * 0.14);
+        built.wings.push({ node: wing, baseZ: 0, sign: sx });
+      }
+      const tail = node(body, 'tail', 0, 0.58, -0.46);
+      for (let i = 0; i < 4; i++) {
+        box(tail, 'tailBone', bodyMat, 0.09 - i * 0.015, 0.08, 0.26, 0, -i * 0.05, -0.18 - i * 0.2, -0.12, 0, 0);
+      }
+      built.head = head;
+      built.glow = sphere(head, 'aura', glowMat, 0.3, 0, -0.06, 0.46) as Mesh;
+      built.glow.visibility = 0.22;
+      built.attackStyle = 'beast';
+      built.hover = 0.02;
+      built.height = 1.48;
+      break;
+    }
+    case 'tw_hollow_king': {
+      cyl(body, 'robe', bodyMat, 0.3, 0.7, 0.84, 0, 0.44, 0);
+      torus(body, 'rune', glowMat, 0.78, 0.03, 0, 0.14, 0);
+      sphere(body, 'skull', bodyMat, 0.34, 0, 0.94, 0, 1, 0.95, 1);
+      box(body, 'jaw', darkMat, 0.22, 0.08, 0.18, 0, 0.82, 0.1);
+      sphere(body, 'eyeL', glowMat, 0.065, -0.085, 0.96, 0.16);
+      sphere(body, 'eyeR', glowMat, 0.065, 0.085, 0.96, 0.16);
+      cyl(body, 'hood', accentMat, 0.04, 0.46, 0.36, 0, 1.13, -0.04, 0, 0, 0, 7);
+      box(body, 'cape', accentMat, 0.56, 0.9, 0.06, 0, 0.44, -0.32, 0.16, 0, 0);
+      const crown = node(body, 'crown', 0, 1.2, 0.02);
+      cyl(crown, 'band', glowMat, 0.34, 0.34, 0.08, 0, 0, 0, 0, 0, 0, 8);
+      for (let i = 0; i < 5; i++) {
+        const angle = (i / 5) * Math.PI * 2;
+        cyl(crown, 'spike', glowMat, 0, 0.09, 0.22, Math.cos(angle) * 0.15, 0.12, Math.sin(angle) * 0.15, 0, 0, 0, 4);
+      }
+      const weapon = node(body, 'weapon', 0.42, 0.58, 0.08);
+      cyl(weapon, 'staff', woodMat, 0.04, 0.055, 1.1, 0, 0.42, 0);
+      sphere(weapon, 'voidOrb', glowMat, 0.24, 0, 1.02, 0);
+      torus(weapon, 'voidRing', glowMat, 0.4, 0.02, 0, 1.02, 0, Math.PI / 2, 0, 0);
+      for (let i = 0; i < 3; i++) {
+        const angle = (i / 3) * Math.PI * 2;
+        sphere(body, 'wisp', glowMat, 0.08, Math.cos(angle) * 0.46, 0.7 + Math.sin(angle * 2) * 0.12, Math.sin(angle) * 0.46);
+      }
+      built.weapon = weapon;
+      built.glow = sphere(weapon, 'aura', glowMat, 0.44, 0, 1.02, 0) as Mesh;
+      built.glow.scaling.setAll(0.9);
+      built.glow.visibility = 0.24;
+      built.attackStyle = 'magic';
+      built.hover = 0.05;
+      built.height = 1.9;
+      break;
+    }
+    case 'tw_iron_behemoth': {
+      box(body, 'torso', bodyMat, 0.72, 0.56, 0.6, 0, 0.52, 0);
+      box(body, 'chest', accentMat, 0.56, 0.36, 0.08, 0, 0.55, 0.33);
+      box(body, 'core', glowMat, 0.22, 0.22, 0.04, 0, 0.55, 0.38);
+      box(body, 'head', metalMat, 0.36, 0.28, 0.32, 0, 0.98, 0.02);
+      box(body, 'visor', glowMat, 0.3, 0.07, 0.03, 0, 1, 0.19);
+      box(body, 'pauldron', accentMat, 0.86, 0.16, 0.5, 0, 0.78, 0);
+      for (const sx of [-1, 1]) {
+        box(body, 'tread', darkMat, 0.24, 0.24, 0.72, sx * 0.4, 0.2, 0);
+        for (let i = -1; i <= 1; i++) {
+          cyl(body, 'wheel', metalMat, 0.13, 0.13, 0.05, sx * 0.53, 0.2, i * 0.22, 0, 0, Math.PI / 2, 8);
+        }
+      }
+      const weapon = node(body, 'weapon', 0.5, 0.66, 0.05);
+      box(weapon, 'arm', metalMat, 0.18, 0.34, 0.18, 0, -0.1, 0);
+      box(weapon, 'cannon', darkMat, 0.26, 0.26, 0.56, 0, -0.28, 0.24);
+      cyl(weapon, 'barrel', metalMat, 0.1, 0.12, 0.36, 0, -0.28, 0.62, Math.PI / 2, 0, 0);
+      const offhand = node(body, 'offhand', -0.5, 0.66, 0.05);
+      box(offhand, 'arm', metalMat, 0.18, 0.34, 0.18, 0, -0.1, 0);
+      box(offhand, 'shield', accentMat, 0.14, 0.72, 0.6, 0, -0.12, 0);
+      torus(offhand, 'shieldCore', glowMat, 0.38, 0.03, 0.09, -0.12, 0, Math.PI / 2, 0, 0);
+      built.weapon = weapon;
+      built.offhand = offhand;
+      built.attackStyle = 'melee';
+      built.height = 2.05;
+      break;
+    }
     default: {
       cyl(body, 'torso', bodyMat, 0.3, 0.42, 0.5, 0, 0.4, 0);
       sphere(body, 'head', bodyMat, 0.3, 0, 0.76, 0);

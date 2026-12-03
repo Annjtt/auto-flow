@@ -10,6 +10,7 @@ import {
   STAR_MULTIPLIER,
   type AbilityDef,
   type BattleEffectView,
+  type BattleSideModifiers,
   type BattleSnapshot,
   type BattleUnitView,
   type UnitMatchStats,
@@ -39,6 +40,8 @@ interface BattleSideInput {
   ownerId: string;
   name: string;
   units: UnitView[];
+  /** Tower scaling / relic bonuses. Regular matches leave this undefined. */
+  modifiers?: BattleSideModifiers;
 }
 
 interface SimUnit {
@@ -156,10 +159,14 @@ export class Battle {
     const rightMagicDebuff = rightBonuses.enemyMagicResistReduction;
 
     for (const unit of left.units) {
-      this.units.push(this.makeUnit(unit, 0, left.ownerId, left.units, rightDebuff, rightMagicDebuff));
+      this.units.push(
+        this.makeUnit(unit, 0, left.ownerId, left.units, rightDebuff, rightMagicDebuff, left.modifiers),
+      );
     }
     for (const unit of right.units) {
-      this.units.push(this.makeUnit(unit, 1, right.ownerId, right.units, leftDebuff, leftMagicDebuff));
+      this.units.push(
+        this.makeUnit(unit, 1, right.ownerId, right.units, leftDebuff, leftMagicDebuff, right.modifiers),
+      );
     }
     this.scheduleAssassinJumps();
     this.checkEnd();
@@ -171,11 +178,23 @@ export class Battle {
     return applySynergiesToUnit(createTeamBonuses(), def.race, def.unitClass, units);
   }
 
-  private makeUnit(unit: UnitView, team: 0 | 1, ownerId: string, teamUnits: UnitView[], enemyArmorDebuff: number, enemyMagicDebuff: number): SimUnit {
+  private makeUnit(
+    unit: UnitView,
+    team: 0 | 1,
+    ownerId: string,
+    teamUnits: UnitView[],
+    enemyArmorDebuff: number,
+    enemyMagicDebuff: number,
+    modifiers?: BattleSideModifiers,
+  ): SimUnit {
     const def = getUnitDef(unit.defId);
     const starMult = STAR_MULTIPLIER[unit.star] ?? 1;
     const bonus = applySynergiesToUnit(createTeamBonuses(), def.race, def.unitClass, teamUnits);
-    const maxHp = Math.round(def.hp * starMult * bonus.hpMult);
+    const hpMult = modifiers?.hpMult ?? 1;
+    const attackMult = modifiers?.attackMult ?? 1;
+    const attackSpeedMult = modifiers?.attackSpeedMult ?? 1;
+    const spellPowerMult = modifiers?.spellPowerMult ?? 1;
+    const maxHp = Math.round(def.hp * starMult * bonus.hpMult * hpMult);
     const x = team === 0 ? unit.x : 7 - unit.x;
     const y = team === 0 ? unit.y : 7 - unit.y;
     return {
@@ -189,20 +208,20 @@ export class Battle {
       y,
       hp: maxHp,
       maxHp,
-      attack: def.attack * starMult,
-      armor: Math.max(0, def.armor + bonus.armorAdd - enemyArmorDebuff),
+      attack: def.attack * starMult * attackMult,
+      armor: Math.max(0, def.armor + bonus.armorAdd + (modifiers?.armorAdd ?? 0) - enemyArmorDebuff),
       magicResist: -enemyMagicDebuff,
-      attackSpeed: def.attackSpeed * bonus.attackSpeedMult,
-      baseAttackSpeed: def.attackSpeed * bonus.attackSpeedMult,
+      attackSpeed: def.attackSpeed * bonus.attackSpeedMult * attackSpeedMult,
+      baseAttackSpeed: def.attackSpeed * bonus.attackSpeedMult * attackSpeedMult,
       range: def.range,
       mana: def.maxMana * 0.15,
       maxMana: def.maxMana,
-      spellPower: bonus.spellPower,
-      lifesteal: bonus.lifesteal,
-      dodge: bonus.dodge,
+      spellPower: bonus.spellPower * spellPowerMult,
+      lifesteal: bonus.lifesteal + (modifiers?.lifestealAdd ?? 0),
+      dodge: bonus.dodge + (modifiers?.dodgeAdd ?? 0),
       damageMult: bonus.damageMult,
       accuracy: bonus.accuracy,
-      critChance: bonus.critChance,
+      critChance: bonus.critChance + (modifiers?.critChanceAdd ?? 0),
       critMult: bonus.critMult,
       regen: bonus.regen,
       regenTimer: 0,

@@ -67,6 +67,20 @@ export const UNIT_PALETTES: Record<string, UnitPalette> = {
   blade_dancer: { body: '#7a9f84', accent: '#d8b46a', glow: '#b8ffe0' },
   starweaver: { body: '#8a8ac4', accent: '#e8d68a', glow: '#c9b8ff' },
   ancient_warden: { body: '#5f7350', accent: '#9a8a5a', glow: '#b9ff9a' },
+  tw_ash_squire: { body: '#6f6a63', accent: '#b97a4a', glow: '#ff9a5a' },
+  tw_rust_marauder: { body: '#8a6a4f', accent: '#c25f3f', glow: '#ffb45e' },
+  tw_bone_piper: { body: '#b8c8b0', accent: '#7a9f84', glow: '#9affc8' },
+  tw_gloom_stalker: { body: '#4f6b5a', accent: '#8fbf9a', glow: '#b9ffe0' },
+  tw_cinder_hound: { body: '#6e3535', accent: '#ff6a3a', glow: '#ff5a2a' },
+  tw_gear_warden: { body: '#7f8a90', accent: '#d0a14a', glow: '#ffd27a' },
+  tw_grave_templar: { body: '#9aa89a', accent: '#6d5a4a', glow: '#b9ffe0' },
+  tw_star_oracle: { body: '#8a8ac4', accent: '#e8d68a', glow: '#c9b8ff' },
+  tw_plague_bearer: { body: '#7a8a5a', accent: '#b8c78a', glow: '#c4ff9a' },
+  tw_void_herald: { body: '#5a5f8a', accent: '#9a8ac4', glow: '#b9b8ff' },
+  tw_furnace_tyrant: { body: '#8a3c33', accent: '#e0a040', glow: '#ff5a3a' },
+  tw_nightmare: { body: '#3f2a4a', accent: '#c25f8a', glow: '#ff5a8a' },
+  tw_hollow_king: { body: '#6a7a6a', accent: '#d8c58a', glow: '#b9ffd0' },
+  tw_iron_behemoth: { body: '#6e7a80', accent: '#c25f3f', glow: '#ff8a5a' },
 };
 
 /** Authored attack style per unit id, used before a model instance exists. */
@@ -95,6 +109,20 @@ export const ATTACK_STYLE_BY_ID: Record<string, AttackStyle> = {
   blade_dancer: 'melee',
   starweaver: 'magic',
   ancient_warden: 'melee',
+  tw_ash_squire: 'melee',
+  tw_rust_marauder: 'melee',
+  tw_bone_piper: 'magic',
+  tw_gloom_stalker: 'melee',
+  tw_cinder_hound: 'beast',
+  tw_gear_warden: 'melee',
+  tw_grave_templar: 'melee',
+  tw_star_oracle: 'magic',
+  tw_plague_bearer: 'ranged',
+  tw_void_herald: 'ranged',
+  tw_furnace_tyrant: 'melee',
+  tw_nightmare: 'beast',
+  tw_hollow_king: 'magic',
+  tw_iron_behemoth: 'melee',
 };
 
 /** Authored hover offset per unit id. */
@@ -104,6 +132,9 @@ export const HOVER_BY_ID: Record<string, number> = {
   owl_sage: 0.04,
   imp: 0.06,
   starweaver: 0.03,
+  tw_star_oracle: 0.09,
+  tw_hollow_king: 0.05,
+  tw_nightmare: 0.02,
 };
 
 export const DEFAULT_UNIT_ANIMATION: UnitAnimationTuning = {

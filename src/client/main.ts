@@ -29,6 +29,19 @@ import { loadTuningFromServer } from './tuningRuntime';
 import { BUILTIN_MAP_META, mapAccent } from '../shared/maps';
 import { getCustomMap, getCustomMaps, loadMapsFromServer } from './mapRuntime';
 import { MenuBackdrop } from './menuBackdrop';
+import {
+  awardTowerRun,
+  loadTowerMeta,
+  towerDailyXpLeft,
+  TOWER_DAILY_XP_CAP,
+} from './tower';
+import {
+  TOWER_RELIC_EVERY,
+  towerTitle,
+  type TowerRelicView,
+  type TowerRunSummary,
+  type TowerView,
+} from '../shared/tower';
 
 // Временный переключатель наборного шрифта: ?font=onest|golos|inter|rubik|nunito|manrope
 // (после выбора шрифта эту строку и пресеты в style.css можно оставить только для одного)
@@ -307,7 +320,11 @@ let selectedUid: string | null = null;
 let lastRoomAt = 0;
 let lastCountdownSecond = -1;
 let gameOverShown = false;
+let towerOverShown = false;
+let relicModalKey = '';
 let surrenderPending = false;
+/** Set when the player asks for another tower run before the server confirms leaving. */
+let pendingTowerRestart = false;
 type ScreenName = 'auth' | 'menu' | 'play' | 'map' | 'create' | 'lobby' | 'game';
 let currentScreen: ScreenName = 'auth';
 let createOrigin: ScreenName = 'menu';
@@ -378,6 +395,7 @@ const shopGold = byId('shopGold');
 const hudUnitCount = byId('hudUnitCount');
 const hudLevelCap = byId('hudLevelCap');
 const hudOpponent = byId('hudOpponent');
+const hudRoundKicker = byId('hudRoundKicker');
 const hudXpText = byId('hudXpText');
 const hudXpPreview = byId('hudXpPreview');
 const xpBtn = byId<HTMLButtonElement>('xpBtn');
@@ -1091,6 +1109,10 @@ function handleServerMessage(message: ServerMessage): void {
       );
       surrenderPending = false;
       break;
+    case 'tower_over':
+      surrenderPending = false;
+      showTowerOver(message.summary);
+      break;
   }
 }
 
@@ -1233,6 +1255,7 @@ function finishMatchLoading(): void {
   if (room) {
     renderGame();
     syncScene();
+    syncTowerRelicModal();
   }
   matchLoader.classList.add('leaving');
   window.setTimeout(() => {
@@ -1250,6 +1273,19 @@ function cancelMatchLoading(): void {
   matchLoader.classList.remove('leaving');
   document.body.classList.remove('is-match-loading');
   setLoadProgress(0);
+}
+
+function syncTowerRelicModal(): void {
+  if (!room) return;
+  if (room.phase === 'relic' && room.tower?.pendingRelics.length) {
+    const key = `${room.tower.floor}:${room.tower.pendingRelics.map((relic) => relic.id).join(',')}`;
+    if (key !== relicModalKey) {
+      relicModalKey = key;
+      openTowerRelicModal(room.tower);
+    }
+  } else if (room.phase !== 'relic') {
+    relicModalKey = '';
+  }
 }
 
 function handleRoom(nextRoom: RoomView): void {
@@ -1312,6 +1348,7 @@ function handleRoom(nextRoom: RoomView): void {
   showScreen('game');
   renderGame();
   syncScene();
+  syncTowerRelicModal();
   if (surrenderPending && nextRoom.self && !nextRoom.self.alive && nextRoom.phase !== 'finished') {
     showGameOver(
       nextRoom.self.placement ?? nextRoom.players.length,
@@ -1322,7 +1359,7 @@ function handleRoom(nextRoom: RoomView): void {
     );
     surrenderPending = false;
   }
-  if (nextRoom.phase === 'finished' && nextRoom.self?.placement && !gameOverShown) {
+  if (nextRoom.phase === 'finished' && !nextRoom.tower && nextRoom.self?.placement && !gameOverShown) {
     showGameOver(
       nextRoom.self.placement,
       nextRoom.players.length,
@@ -1341,6 +1378,8 @@ function resetToMenu(): void {
   battle = null;
   selectedUid = null;
   gameOverShown = false;
+  towerOverShown = false;
+  relicModalKey = '';
   surrenderPending = false;
   shopOpen = false;
   setShopOpen(false);
@@ -1354,11 +1393,16 @@ function resetToMenu(): void {
   byId('spectatorBanner').classList.add('hidden');
   showScreen('menu');
   net.send({ type: 'list_lobbies' });
+  if (pendingTowerRestart) {
+    pendingTowerRestart = false;
+    startTowerRun();
+  }
 }
 
 function syncScene(): void {
   if (!room || !room.self) return;
-  if (room.phase === 'prep') {
+  const towerEnemy = room.tower?.enemyBoard ?? [];
+  if (room.phase === 'prep' || room.phase === 'relic') {
     if (!room.self.alive) {
       const units = spectateBoard();
       if (units) {
@@ -1370,7 +1414,7 @@ function syncScene(): void {
       return;
     }
     scene.setPreparing(true);
-    scene.updatePrep(room.self.board, selectedUid);
+    scene.updatePrep(room.self.board, selectedUid, towerEnemy);
   } else if ((room.phase === 'combat' || room.phase === 'result') && battle) {
     scene.setPreparing(false);
     scene.updateBattle(battle);
@@ -1685,14 +1729,16 @@ function renderXpHover(): void {
 function renderGame(): void {
   if (!room || !room.self) return;
   const self = room.self;
-  byId('hudLives').textContent = String(self.lives);
+  const tower = room.tower;
+  byId('hudLives').textContent = String(tower ? tower.hearts : self.lives);
   byId('hudGold').textContent = String(self.gold);
   byId('hudLevel').textContent = String(self.level);
   const xpNeeded = Math.max(1, self.xpNeeded);
   byId('hudXpFill').style.width = `${Math.min(100, (self.xp / xpNeeded) * 100)}%`;
   hudXpText.textContent = self.level >= MAX_LEVEL ? 'макс.' : `${self.xp} / ${xpNeeded}`;
-  byId('hudRound').textContent = String(room.round);
-  byId('hudMaxRounds').textContent = String(room.maxRounds);
+  hudRoundKicker.textContent = tower ? 'этаж' : 'раунд';
+  byId('hudRound').textContent = String(tower ? tower.floor : room.round);
+  byId('hudMaxRounds').textContent = tower ? '∞' : String(room.maxRounds);
   hudUnitCount.textContent = String(self.board.length);
   hudLevelCap.textContent = String(self.level);
   const focusPercent = Math.max(0, Math.min(1, self.board.length / Math.max(1, self.level)));
@@ -1737,6 +1783,29 @@ function renderGame(): void {
 
 function opponentLine(): string {
   if (!room) return '';
+  const tower = room.tower;
+  if (tower) {
+    if (room.phase === 'combat') {
+      return `Бой · этаж ${tower.floor} · ${tower.enemyName}`;
+    }
+    if (room.phase === 'result') {
+      const word =
+        room.self?.lastResult === 'win'
+          ? 'этаж пройден'
+          : room.self?.lastResult === 'draw'
+            ? 'ничья · сердце потеряно'
+            : 'поражение · сердце потеряно';
+      return `${word} · этаж ${tower.floor}`;
+    }
+    if (room.phase === 'relic') return 'Выберите реликвию';
+    if (room.phase === 'prep') {
+      return tower.boss
+        ? `Босс этажа · ${tower.enemyName}`
+        : `Этаж ${tower.floor} · ${tower.enemyName}`;
+    }
+    if (room.phase === 'finished') return 'Забег завершён';
+    return 'Башня ждёт';
+  }
   if (room.phase === 'combat') {
     return `Бой против ${room.opponentName ?? 'неизвестного соперника'}`;
   }
@@ -1787,6 +1856,12 @@ function updateClock(): void {
     lastCountdownSecond = -1;
     return;
   }
+  if (room.phase === 'relic') {
+    timer.textContent = '—';
+    label.textContent = 'реликвия';
+    lastCountdownSecond = -1;
+    return;
+  }
   const second = Math.ceil(remaining);
   timer.textContent = String(second);
   if (room.phase === 'prep' && second > 0 && second <= 5) {
@@ -1806,9 +1881,13 @@ function renderPlayers(): void {
   const maxLives = Math.max(1, room.settings.startingLives);
   const sig = `${room.selfId}|${maxLives}|${room.opponentId ?? ''}|${
     storedAvatarPhoto() ? 'photo' : 'rank'
-  }|${levelForXp(playerXp())}|${JSON.stringify(room.players)}`;
+  }|${levelForXp(playerXp())}|${JSON.stringify(room.players)}|${JSON.stringify(room.tower ?? null)}`;
   if (sig === playersSig) return;
   playersSig = sig;
+  if (room.tower) {
+    renderTowerPanel(room.tower);
+    return;
+  }
   const players = [...room.players].sort((a, b) => {
     if (a.alive !== b.alive) return a.alive ? -1 : 1;
     if (!a.alive) return (a.placement ?? 99) - (b.placement ?? 99);
@@ -1873,6 +1952,69 @@ function renderPlayers(): void {
     </div>
     <div class="leader-list">${rows}</div>`;
   leaderSparks.mount(playersPanel);
+}
+
+function heartPips(hearts: number, maxHearts: number): string {
+  const total = Math.max(hearts, maxHearts);
+  let out = '';
+  for (let i = 0; i < total; i++) {
+    out += i < hearts ? '<i class="heart-full">♥</i>' : '<i class="heart-empty">♡</i>';
+  }
+  return out;
+}
+
+function renderTowerPanel(tower: TowerView): void {
+  const meta = loadTowerMeta();
+  const bestFloor = Math.max(tower.bestFloor, meta.bestFloor);
+  const hearts = heartPips(tower.hearts, tower.maxHearts);
+  const groups = new Map<string, number>();
+  for (const unit of tower.enemyBoard) {
+    groups.set(unit.defId, (groups.get(unit.defId) ?? 0) + 1);
+  }
+  const enemyChips = [...groups.entries()]
+    .map(([defId, count]) => {
+      const def = getUnitDef(defId);
+      return `<span class="tower-enemy-chip cost-${def.cost}" title="${escapeHtml(def.name)}">${escapeHtml(def.name)}${count > 1 ? `<b>×${count}</b>` : ''}</span>`;
+    })
+    .join('');
+  const relicChips = tower.relics.length
+    ? tower.relics
+        .map(
+          (relic) =>
+            `<span class="tower-relic-chip" style="--relic-tone:${relic.tone}" title="${escapeHtml(relic.description)}"><i>${relic.glyph}</i>${escapeHtml(relic.name)}</span>`,
+        )
+        .join('')
+    : '<span class="tower-relic-empty">Пока нет реликвий</span>';
+  playersPanel.innerHTML = `
+    <div class="panel-head">
+      <span>Башня</span>
+      <b>этаж ${tower.floor}</b>
+    </div>
+    <div class="tower-panel">
+      <div class="tower-hearts" title="Сердца: ${tower.hearts} из ${tower.maxHearts}">
+        <span>сердца</span>
+        <b>${hearts}</b>
+      </div>
+      <div class="tower-meta-row">
+        <span>${escapeHtml(towerTitle(bestFloor))}</span>
+        <span>${bestFloor > 0 ? `рекорд · этаж ${bestFloor}` : 'рекорда пока нет'}</span>
+      </div>
+      <div class="tower-wave${tower.boss ? ' boss' : ''}">
+        <div class="tower-wave-head">
+          <span class="tower-wave-tag">${tower.boss ? 'БОСС' : 'ВОЛНА'}</span>
+          <b>${escapeHtml(tower.enemyName)}</b>
+          <small>${tower.enemyBoard.length} ${fighterWord(tower.enemyBoard.length)}</small>
+        </div>
+        <div class="tower-enemy-chips">${enemyChips}</div>
+      </div>
+      <div class="tower-relic-head"><span>Реликвии</span><b>${tower.relics.length}</b></div>
+      <div class="tower-relics">${relicChips}</div>
+      <div class="tower-foot">
+        <span>${tower.floorsCleared} пройдено</span>
+        <span>${tower.bossesDefeated} боссов</span>
+        <span>${meta.tokens} пепла</span>
+      </div>
+    </div>`;
 }
 
 const SYNERGY_ICON_FALLBACK = 'rune';
@@ -2131,6 +2273,22 @@ function renderPhaseBanner(): void {
   const sig = `${room.phase}|${room.round}|${room.opponentName ?? ''}|${observing}|${lastResult}|${lastDamage}`;
   if (sig === phaseSig) return;
   phaseSig = sig;
+  if (room.tower) {
+    const tower = room.tower;
+    if (room.phase === 'relic') {
+      phaseBanner.innerHTML = `<div class="banner-main">Реликвия</div><div class="banner-sub">Этаж ${tower.floor} пройден · выберите награду</div>`;
+    } else if (room.phase === 'prep') {
+      phaseBanner.innerHTML = `<div class="banner-main">${tower.boss ? 'Босс башни' : 'Подготовка'}</div><div class="banner-sub">Этаж ${tower.floor} · ${escapeHtml(tower.enemyName)}</div>`;
+    } else if (room.phase === 'combat') {
+      phaseBanner.innerHTML = `<div class="banner-main">Бой</div><div class="banner-sub">Этаж ${tower.floor} · ${escapeHtml(tower.enemyName)}</div>`;
+    } else if (room.phase === 'result') {
+      const resultWord = lastResult === 'win' ? 'этаж пройден' : lastResult ? 'поражение · −1 сердце' : '';
+      phaseBanner.innerHTML = `<div class="banner-main">Итоги этажа ${tower.floor}</div>${resultWord ? `<div class="banner-sub">${resultWord}</div>` : ''}`;
+    } else {
+      phaseBanner.innerHTML = '';
+    }
+    return;
+  }
   if (observing) {
     phaseBanner.innerHTML = `<div class="banner-main">Наблюдение</div><div class="banner-sub">Раунд ${room.round}</div>`;
   } else if (room.phase === 'prep') {
@@ -2252,13 +2410,30 @@ function openCreateScreen(): void {
 }
 
 function openRulesModal(): void {
+  const tower = room?.tower;
   uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="rulesModal">
       <div class="modal rules-modal">
-        <h2>Правила арены</h2>
-        <p class="modal-sub">Короткая памятка по текущему матчу.</p>
+        <h2>${tower ? 'Правила башни' : 'Правила арены'}</h2>
+        <p class="modal-sub">${tower ? 'Бесконечный подъём: волны, сердца и реликвии.' : 'Короткая памятка по текущему матчу.'}</p>
         <div class="rules-grid">
+          ${
+            tower
+              ? `<div class="rule-card">
+            <b>Сердца</b>
+            <p>У вас три сердца. Победа поднимает на следующий этаж, поражение отнимает сердце и повторяет этаж. На нуле забег завершается.</p>
+          </div>
+          <div class="rule-card">
+            <b>Реликвии</b>
+            <p>Каждые три этажа вы выбираете одну из трёх реликвий. Они усиливают весь отряд до конца забега.</p>
+          </div>
+          <div class="rule-card">
+            <b>Боссы</b>
+            <p>Каждый десятый этаж — босс. За прохождение этажей начисляется опыт профиля, а пепел даётся только за новый рекорд.</p>
+          </div>`
+              : ''
+          }
           <div class="rule-card">
             <b>Экономика</b>
             <p>Каждый раунд вы получаете базовое золото, проценты с накоплений, бонус за серию и +1 за победу.</p>
@@ -2305,15 +2480,20 @@ function openRulesModal(): void {
 
 function openSurrenderModal(): void {
   if (!room?.self?.alive || room.phase === 'finished') return;
+  const tower = room.tower;
   uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="surrenderModal">
       <div class="modal confirm-modal">
-        <h2>Сдаться?</h2>
-        <p class="modal-sub">Вы сразу выбудете из матча. Текущее место будет зафиксировано, вернуться в этот бой нельзя.</p>
+        <h2>${tower ? 'Завершить забег?' : 'Сдаться?'}</h2>
+        <p class="modal-sub">${
+          tower
+            ? `Забег закончится на этаже ${tower.floor}. Награды за пройденные этажи сохранятся, но вернуться к этому забегу нельзя.`
+            : 'Вы сразу выбудете из матча. Текущее место будет зафиксировано, вернуться в этот бой нельзя.'
+        }</p>
         <div class="modal-actions">
           <button class="btn" id="cancelSurrender" type="button">Остаться</button>
-          <button class="btn btn-danger" id="confirmSurrender" type="button">Сдаться</button>
+          <button class="btn btn-danger" id="confirmSurrender" type="button">${tower ? 'Завершить' : 'Сдаться'}</button>
         </div>
       </div>
     </div>`;
@@ -2756,12 +2936,26 @@ function startQuickMatch(options: { maxPlayers?: number; preset?: 'tower' } = {}
   if (!requireOnline()) return;
   syncName();
   gameOverShown = false;
+  towerOverShown = false;
   surrenderPending = false;
   net.send({ type: 'quick_play', maxPlayers: options.maxPlayers, preset: options.preset });
 }
 
+function startTowerRun(): void {
+  if (!requireOnline()) return;
+  syncName();
+  gameOverShown = false;
+  towerOverShown = false;
+  surrenderPending = false;
+  relicModalKey = '';
+  const meta = loadTowerMeta();
+  net.send({ type: 'quick_play', preset: 'tower', towerBestFloor: meta.bestFloor });
+}
+
 function openModesModal(): void {
   uiSound('open');
+  const towerMeta = loadTowerMeta();
+  const towerBest = towerMeta.bestFloor > 0 ? `Рекорд: этаж ${towerMeta.bestFloor}` : 'Первый забег';
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="modesModal">
       <div class="modal mode-modal">
@@ -2784,12 +2978,19 @@ function openModesModal(): void {
             <small>Полный стол на восемь мест и больше соперников.</small>
             <span class="mode-tag">8 игроков</span>
           </button>
-          <button class="mode-card" type="button" data-match-mode="tower">
+          <button class="mode-card mode-card-tower" type="button" data-match-mode="tower">
             <span class="mode-icon" aria-hidden="true"><span class="orb-glyph tower"></span></span>
             <b>Башня</b>
-            <small>Выживание против волн ботов: меньше жизней и времени.</small>
-            <span class="mode-tag">Испытание</span>
+            <small>Бесконечные этажи: волны, боссы, реликвии и три сердца. Рекорд ${towerMeta.bestFloor > 0 ? `— этаж ${towerMeta.bestFloor}` : 'ещё впереди'}.</small>
+            <span class="mode-tag">${escapeHtml(towerBest)}</span>
           </button>
+        </div>
+        <div class="tower-meta-line">
+          <span>${escapeHtml(towerTitle(towerMeta.bestFloor))}</span>
+          <i>·</i>
+          <span>${towerMeta.tokens} пепла</span>
+          <i>·</i>
+          <span>${towerMeta.runs} ${towerMeta.runs === 1 ? 'забег' : 'забегов'}</span>
         </div>
       </div>
     </div>`;
@@ -2807,7 +3008,152 @@ function openModesModal(): void {
     closeModal();
     if (mode === 'quick6') startQuickMatch({ maxPlayers: 6 });
     else if (mode === 'quick8') startQuickMatch({ maxPlayers: 8 });
-    else startQuickMatch({ maxPlayers: 8, preset: 'tower' });
+    else startTowerRun();
+  });
+}
+
+function openTowerRelicModal(tower: TowerView): void {
+  const relics = tower.pendingRelics;
+  if (relics.length === 0) return;
+  uiSound('open');
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="towerRelicModal">
+      <div class="modal relic-modal">
+        <header class="modal-head">
+          <div>
+            <h2>Выберите реликвию</h2>
+            <span class="relic-floor">этаж ${tower.floor} пройден</span>
+          </div>
+          <span class="relic-hearts" title="Сердца">${heartPips(tower.hearts, tower.maxHearts)}</span>
+        </header>
+        <p class="modal-sub">Реликвия действует до конца забега. Следующий выбор — через ${TOWER_RELIC_EVERY} этажа.</p>
+        <div class="relic-grid">
+          ${relics
+            .map(
+              (relic: TowerRelicView) => `
+                <button class="relic-card" type="button" data-relic-id="${escapeHtml(relic.id)}" style="--relic-tone:${relic.tone}">
+                  <span class="relic-glyph" aria-hidden="true">${relic.glyph}</span>
+                  <b>${escapeHtml(relic.name)}</b>
+                  <small>${escapeHtml(relic.description)}</small>
+                  <span class="relic-take">Взять</span>
+                </button>`,
+            )
+            .join('')}
+        </div>
+      </div>
+    </div>`;
+
+  byId('towerRelicModal').addEventListener('click', (event) => {
+    const card = (event.target as HTMLElement).closest('[data-relic-id]') as HTMLElement | null;
+    if (!card?.dataset.relicId) return;
+    uiSound('buy');
+    net.send({ type: 'tower_choose_relic', relicId: card.dataset.relicId });
+    closeModal();
+  });
+}
+
+function showTowerOver(summary: TowerRunSummary): void {
+  if (towerOverShown) return;
+  towerOverShown = true;
+  uiSound('open');
+  const award = awardTowerRun(summary);
+  net.setProfileLevel(levelForXp(playerXp()));
+  syncProgressUI();
+
+  const xpNow = playerXp();
+  const level = levelForXp(xpNow);
+  const levelBefore = levelForXp(Math.max(0, xpNow - award.xp));
+  const leveledUp = award.xp > 0 && level > levelBefore;
+  const rank = rankForLevel(level);
+  const percent = Math.max(0, Math.min(100, xpNow % XP_PER_LEVEL));
+  const dailyLeft = towerDailyXpLeft(award.meta);
+  const minutes = Math.floor(summary.durationSeconds / 60);
+  const seconds = summary.durationSeconds % 60;
+  const duration = `${minutes}:${String(seconds).padStart(2, '0')}`;
+  const badgeList = [
+    summary.newBest ? { label: 'Новый рекорд', tone: 'gold', glyph: '♛' } : null,
+    summary.bossesDefeated > 0
+      ? { label: `${summary.bossesDefeated} ${summary.bossesDefeated === 1 ? 'босс' : 'боссов'}`, tone: 'damage', glyph: '☠' }
+      : null,
+    summary.floorsCleared >= 10 ? { label: 'Десятый этаж', tone: 'silver', glyph: '✦' } : null,
+    summary.reason === 'surrender' ? { label: 'Добровольный выход', tone: 'iron', glyph: '✕' } : null,
+    award.capped ? { label: 'Дневной лимит опыта', tone: 'iron', glyph: '◷' } : null,
+    award.alreadyClaimed ? { label: 'Награда уже получена', tone: 'iron', glyph: '✓' } : null,
+  ].filter((badge): badge is { label: string; tone: string; glyph: string } => Boolean(badge));
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="towerOverModal">
+      <div class="modal game-over-modal tower-over-modal">
+        <header class="go-head">
+          <div class="go-emblem" data-tier="${summary.newBest ? 'gold' : 'iron'}">
+            <span>${summary.floor}</span>
+            <small>этаж</small>
+          </div>
+          <div class="go-head-copy">
+            <span class="go-kicker">${summary.reason === 'surrender' ? 'Забег прерван' : 'Башня поглотила отряд'}</span>
+            <h2>${summary.newBest ? 'Новый рекорд!' : `Этаж ${summary.floor}`}</h2>
+            <p>${
+              summary.reason === 'surrender'
+                ? `Вы остановились на этаже ${summary.floor}. Пройдено ${summary.floorsCleared}, сердец осталось ${summary.heartsLeft}.`
+                : `Пройдено ${summary.floorsCleared} этажей за ${duration}. Сердца закончились — башня ждёт следующего.`
+            }</p>
+          </div>
+          <div class="go-grade" data-grade="${summary.floorsCleared >= 20 ? 'S' : summary.floorsCleared >= 12 ? 'A' : summary.floorsCleared >= 6 ? 'B' : 'C'}">
+            <b>${summary.floorsCleared}</b>
+            <span>этажей</span>
+            <i>${summary.bossesDefeated} боссов</i>
+          </div>
+        </header>
+        <div class="go-summary">
+          <div class="go-stat tone-round"><span class="go-stat-glyph" aria-hidden="true">◈</span><div><b>${summary.floor}</b><small>этаж</small></div></div>
+          <div class="go-stat tone-gold"><span class="go-stat-glyph" aria-hidden="true">♛</span><div><b>${summary.bestFloor}</b><small>прежний рекорд</small></div></div>
+          <div class="go-stat tone-damage"><span class="go-stat-glyph" aria-hidden="true">☠</span><div><b>${summary.bossesDefeated}</b><small>боссов</small></div></div>
+          <div class="go-stat tone-heal"><span class="go-stat-glyph" aria-hidden="true">♥</span><div><b>${summary.heartsLeft}</b><small>сердец</small></div></div>
+          <div class="go-stat tone-round"><span class="go-stat-glyph" aria-hidden="true">◷</span><div><b>${duration}</b><small>в башне</small></div></div>
+        </div>
+        <div class="go-badges">
+          ${badgeList
+            .map(
+              (badge) =>
+                `<span class="go-badge tone-${badge.tone}"><i aria-hidden="true">${badge.glyph}</i>${escapeHtml(badge.label)}</span>`,
+            )
+            .join('')}
+        </div>
+        <footer class="go-foot">
+          <div class="go-xp" style="--rank-tone:${rank.tone}">
+            <div class="go-xp-copy">
+              <span>Опыт профиля <em class="go-xp-rank">${rank.id} · ${rank.name}</em></span>
+              <b>${
+                award.alreadyClaimed
+                  ? 'Награда получена ранее'
+                  : `+${award.xp} XP${award.tokens > 0 ? ` · +${award.tokens} пепла` : ''}`
+              }</b>
+              <small>${
+                award.alreadyClaimed
+                  ? `этот забег уже учтён · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
+                  : award.rawXp > award.xp
+                    ? `дневной лимит · ещё ${dailyLeft} XP полной ставки`
+                    : `уровень ${level}${leveledUp ? ` · был ${levelBefore}` : ''} · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
+              }</small>
+            </div>
+            <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>
+          </div>
+          <button class="btn" id="towerOverMenu" type="button">В меню</button>
+          <button class="btn btn-primary" id="towerOverAgain" type="button">Ещё забег</button>
+        </footer>
+      </div>
+    </div>`;
+
+  byId('towerOverMenu').addEventListener('click', () => {
+    closeModal();
+    pendingTowerRestart = false;
+    net.send({ type: 'leave_lobby' });
+    resetToMenu();
+  });
+  byId('towerOverAgain').addEventListener('click', () => {
+    closeModal();
+    pendingTowerRestart = true;
+    net.send({ type: 'leave_lobby' });
   });
 }
 

@@ -1,5 +1,6 @@
 import type { Race, SynergyDef, SynergyStatus, UnitClass, UnitDef } from './types';
 import { CLASS_NAMES, RACE_NAMES } from './types';
+import { TOWER_UNITS } from './towerUnits';
 
 export const UNITS: UnitDef[] = [
   {
@@ -148,7 +149,11 @@ export const UNITS: UnitDef[] = [
   },
 ];
 
-export const UNIT_BY_ID: Record<string, UnitDef> = Object.fromEntries(UNITS.map((u) => [u.id, u]));
+export const ALL_UNITS: UnitDef[] = [...UNITS, ...TOWER_UNITS];
+
+export const UNIT_BY_ID: Record<string, UnitDef> = Object.fromEntries(
+  ALL_UNITS.map((u) => [u.id, u]),
+);
 
 export const SYNERGIES: SynergyDef[] = [
   {

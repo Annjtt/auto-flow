@@ -1,8 +1,26 @@
+import type { TowerRunSummary, TowerView } from './tower';
+
 export type Race = 'human' | 'undead' | 'mech' | 'beast' | 'demon' | 'elf';
 export type UnitClass = 'warrior' | 'mage' | 'hunter' | 'assassin';
 export type AbilityKind = 'nuke' | 'aoe' | 'heal' | 'shield' | 'stun' | 'buff' | 'chain' | 'drain';
 
-export type GamePhase = 'waiting' | 'prep' | 'combat' | 'result' | 'finished';
+export type GamePhase = 'waiting' | 'prep' | 'combat' | 'result' | 'relic' | 'finished';
+
+/**
+ * Optional per-side combat modifiers. Regular matches leave them empty; the
+ * tower mode uses them for wave scaling and relic bonuses without touching the
+ * authored unit stats.
+ */
+export interface BattleSideModifiers {
+  hpMult?: number;
+  attackMult?: number;
+  attackSpeedMult?: number;
+  armorAdd?: number;
+  spellPowerMult?: number;
+  lifestealAdd?: number;
+  dodgeAdd?: number;
+  critChanceAdd?: number;
+}
 
 export interface AbilityDef {
   name: string;
@@ -147,6 +165,8 @@ export interface RoomView {
   self: SelfView | null;
   opponentName?: string;
   opponentId?: string;
+  /** Present only in tower runs. */
+  tower?: TowerView;
 }
 
 export interface LobbySummary {
@@ -255,7 +275,8 @@ export type ClientMessage =
   | { type: 'list_lobbies' }
   | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings> }
   | { type: 'join_lobby'; code: string }
-  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower' }
+  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number }
+  | { type: 'tower_choose_relic'; relicId: string }
   | { type: 'leave_lobby' }
   | { type: 'ready'; ready: boolean }
   | { type: 'start_game' }
@@ -285,7 +306,8 @@ export type ServerMessage =
       totalPlayers: number;
       victory: boolean;
       stats: MatchStats;
-    };
+    }
+  | { type: 'tower_over'; summary: TowerRunSummary };
 
 export const BOARD_WIDTH = 8;
 export const BOARD_HEIGHT = 8;

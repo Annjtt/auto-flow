@@ -4921,6 +4921,306 @@ body:not(.in-game) .connection-badge { display: none; }
   text-transform: uppercase;
 }
 
+.mode-card-tower {
+  border-color: rgba(255, 154, 90, 0.32);
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 122, 80, 0.16), transparent 58%),
+    linear-gradient(165deg, rgba(30, 20, 18, 0.96), rgba(7, 9, 13, 0.98));
+}
+
+.mode-card-tower .mode-icon {
+  color: #ffb45e;
+  border-color: rgba(255, 154, 90, 0.34);
+  background:
+    radial-gradient(circle at 40% 30%, rgba(255, 140, 90, 0.22), transparent 65%),
+    rgba(0, 0, 0, 0.42);
+}
+
+.mode-card-tower .mode-tag {
+  border-color: rgba(255, 154, 90, 0.4);
+  background: rgba(255, 122, 80, 0.1);
+  color: #ffc08a;
+}
+
+.tower-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--hud-dim);
+  font-size: 10px;
+}
+
+.tower-meta-line i {
+  font-style: normal;
+  opacity: 0.4;
+}
+
+/* ---------- Tower relic choice ---------- */
+
+.relic-modal {
+  width: min(780px, calc(100vw - 32px));
+}
+
+.relic-floor {
+  display: block;
+  margin-top: 2px;
+  color: var(--hud-dim);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.relic-hearts {
+  color: #ff7a8c;
+  font-size: 17px;
+  letter-spacing: 3px;
+  text-shadow: 0 0 14px rgba(255, 90, 120, 0.35);
+}
+
+.relic-hearts i,
+.tower-hearts b i {
+  font-style: normal;
+}
+
+.relic-hearts .heart-empty,
+.tower-hearts b .heart-empty {
+  color: rgba(255, 138, 154, 0.28);
+  text-shadow: none;
+}
+
+.relic-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.2vw, 12px);
+}
+
+.relic-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 174px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--relic-tone) 34%, rgba(240, 224, 190, 0.14));
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 18% 10%, color-mix(in srgb, var(--relic-tone) 18%, transparent), transparent 60%),
+    linear-gradient(165deg, rgba(24, 24, 23, 0.96), rgba(7, 9, 13, 0.98));
+  color: var(--hud-ivory);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.relic-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--relic-tone);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--relic-tone) 30%, transparent), 0 18px 36px rgba(0, 0, 0, 0.55);
+}
+
+.relic-glyph {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--relic-tone) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--relic-tone) 12%, rgba(0, 0, 0, 0.5));
+  color: var(--relic-tone);
+  font-size: 23px;
+  box-shadow: inset 0 0 20px color-mix(in srgb, var(--relic-tone) 18%, transparent);
+}
+
+.relic-card b {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.relic-card small {
+  color: var(--hud-dim);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.relic-take {
+  margin-top: auto;
+  color: var(--relic-tone);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* ---------- Tower in-game panel ---------- */
+
+.tower-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 2px 1px 5px;
+}
+
+.tower-hearts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 120, 140, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 90, 120, 0.06);
+}
+
+.tower-hearts span {
+  color: var(--hud-dim);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.tower-hearts b {
+  color: #ff8a9a;
+  font-size: 16px;
+  letter-spacing: 3px;
+}
+
+.tower-meta-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--hud-dim);
+  font-size: 9px;
+}
+
+.tower-wave {
+  padding: 9px 10px;
+  border: 1px solid rgba(240, 224, 190, 0.12);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.26);
+}
+
+.tower-wave.boss {
+  border-color: rgba(255, 122, 90, 0.36);
+  background:
+    radial-gradient(circle at 18% 10%, rgba(255, 90, 60, 0.18), transparent 62%),
+    rgba(0, 0, 0, 0.3);
+}
+
+.tower-wave-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tower-wave-tag {
+  padding: 2px 5px;
+  border: 1px solid rgba(255, 180, 94, 0.36);
+  border-radius: 3px;
+  color: #ffb45e;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.tower-wave.boss .tower-wave-tag {
+  border-color: rgba(255, 122, 90, 0.48);
+  color: #ff8a6a;
+}
+
+.tower-wave-head b {
+  color: var(--hud-ivory);
+  font-size: 11px;
+}
+
+.tower-wave-head small {
+  margin-left: auto;
+  color: var(--hud-dim);
+  font-size: 8px;
+}
+
+.tower-enemy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.tower-enemy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 5px;
+  border: 1px solid rgba(240, 224, 190, 0.12);
+  border-radius: 3px;
+  color: var(--hud-dim);
+  font-size: 8px;
+}
+
+.tower-enemy-chip b {
+  color: var(--hud-gold-bright);
+}
+
+.tower-relic-head {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--hud-dim);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.tower-relics {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tower-relic-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--relic-tone);
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--relic-tone) 7%, transparent);
+  color: var(--hud-ivory);
+  font-size: 9px;
+}
+
+.tower-relic-chip i {
+  width: 14px;
+  color: var(--relic-tone);
+  font-style: normal;
+  font-size: 12px;
+  text-align: center;
+}
+
+.tower-relic-empty {
+  color: var(--hud-dim);
+  font-size: 9px;
+  font-style: italic;
+}
+
+.tower-foot {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 7px;
+  border-top: 1px solid rgba(240, 224, 190, 0.1);
+  color: var(--hud-dim);
+  font-size: 8px;
+}
+
+@media (max-width: 720px) {
+  .relic-grid { grid-template-columns: 1fr; }
+  .relic-card { min-height: 0; }
+}
+
 .network-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
