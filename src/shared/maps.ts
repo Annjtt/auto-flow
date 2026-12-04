@@ -560,6 +560,10 @@ export interface MapDoc {
   objects: MapObject[];
   /** Named groups used by the editor to move/copy several objects at once. */
   groups: MapObjectGroup[];
+  /** Visible in the in-game shop when true. */
+  published?: boolean;
+  /** Shop price in ash. 0 is allowed (free). */
+  price?: number;
   updatedAt?: string;
 }
 
@@ -942,6 +946,9 @@ export function normalizeMapDoc(raw: unknown, fallbackBase: MapBase = 'jaddy'): 
   const objects = objectsSource
     .slice(0, MAP_LIMITS.maxObjects)
     .map((entry, index) => normalizeMapObject(entry, index));
+  const rawPrice = source.price;
+  const price =
+    typeof rawPrice === 'number' && Number.isFinite(rawPrice) ? Math.max(0, Math.floor(rawPrice)) : 0;
   return {
     id: typeof source.id === 'string' && source.id.length > 0 ? source.id.slice(0, 48) : uniqueId('map'),
     name: asString(source.name, 'Новая карта', 48),
@@ -951,6 +958,8 @@ export function normalizeMapDoc(raw: unknown, fallbackBase: MapBase = 'jaddy'): 
     env: normalizeMapEnv(source.env),
     objects,
     groups: normalizeMapObjectGroups(source.groups, objects),
+    published: source.published === true,
+    price,
     updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : undefined,
   };
 }
@@ -998,6 +1007,8 @@ export function createEmptyMapDoc(base: MapBase = 'none'): MapDoc {
     env: emptyMapEnv(),
     objects: [],
     groups: [],
+    published: false,
+    price: 0,
   };
 }
 
@@ -1013,6 +1024,8 @@ export function duplicateMapDoc(doc: MapDoc): MapDoc {
     ...normalized,
     id: uniqueId('map'),
     name: `${doc.name} (копия)`.slice(0, 48),
+    published: false,
+    price: normalized.price ?? 0,
     updatedAt: new Date().toISOString(),
     env: {
       ...normalized.env,

@@ -238,14 +238,16 @@ export function towerIsBossFloor(floor: number): boolean {
 export function towerEnemyModifiers(floor: number): BattleSideModifiers {
   const f = Math.max(1, floor);
   const boss = towerIsBossFloor(f);
-  const hp = 1 + 0.13 * (f - 1) + 0.01 * f * f;
-  const attack = 1 + 0.09 * (f - 1) + 0.006 * f * f;
+  // Softer curve overall: easier start, and still comfortably below the old scaling in late floors.
+  const ease = Math.min(0.82, 0.5 + (f - 1) * 0.03);
+  const hp = 1 + (0.095 * (f - 1) + 0.0065 * f * f) * ease;
+  const attack = 1 + (0.065 * (f - 1) + 0.004 * f * f) * ease;
   return {
-    hpMult: hp * (boss ? 1.22 : 1),
-    attackMult: attack * (boss ? 1.12 : 1),
-    attackSpeedMult: 1 + Math.min(0.35, 0.012 * (f - 1)),
-    armorAdd: Math.floor(f * 0.7),
-    spellPowerMult: 1 + 0.06 * (f - 1),
+    hpMult: hp * (boss ? 1.12 : 1),
+    attackMult: attack * (boss ? 1.06 : 1),
+    attackSpeedMult: 1 + Math.min(0.24, 0.009 * (f - 1)) * ease,
+    armorAdd: Math.floor(f * 0.35 * ease),
+    spellPowerMult: 1 + 0.04 * (f - 1) * ease,
   };
 }
 

@@ -1,0 +1,198 @@
+/* Cosmetic frames & streak effects (client-local). */
+
+.has-cosmetic-frame {
+  --frame-glow: rgba(227, 185, 100, 0.45);
+  --frame-glow-strong: rgba(227, 185, 100, 0.75);
+  --frame-ring-a: rgba(255, 238, 190, 0.95);
+  --frame-ring-b: rgba(227, 185, 100, 0.95);
+  --frame-ring-c: rgba(140, 96, 28, 0.9);
+  isolation: isolate;
+  overflow: visible !important;
+}
+
+.has-cosmetic-frame::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  padding: 2px;
+  background: linear-gradient(145deg, var(--frame-ring-a), var(--frame-ring-b) 45%, var(--frame-ring-c));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.95;
+}
+
+.has-cosmetic-frame::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 30% 20%, var(--frame-glow-strong), transparent 55%),
+    radial-gradient(ellipse at 70% 80%, var(--frame-glow), transparent 60%);
+  filter: blur(3px);
+  opacity: 0.42;
+  pointer-events: none;
+  z-index: -1;
+  animation: frameGlowPulse 2.6s ease-in-out infinite;
+}
+
+/* Ember */
+.has-cosmetic-frame[data-frame='ember'] {
+  --frame-glow: rgba(255, 132, 72, 0.24);
+  --frame-glow-strong: rgba(255, 170, 92, 0.45);
+  --frame-ring-a: #ffd6a8;
+  --frame-ring-b: #ff8f52;
+  --frame-ring-c: #8a2f14;
+  box-shadow:
+    0 0 0 1px rgba(255, 150, 90, 0.45),
+    0 0 8px rgba(255, 120, 60, 0.22),
+    0 0 16px rgba(255, 100, 40, 0.1);
+  animation: frameEmberPulse 2.8s ease-in-out infinite;
+}
+
+/* Gold */
+.has-cosmetic-frame[data-frame='gold'] {
+  --frame-glow: rgba(255, 214, 120, 0.22);
+  --frame-glow-strong: rgba(255, 236, 170, 0.45);
+  --frame-ring-a: #fff3bf;
+  --frame-ring-b: #f0c86a;
+  --frame-ring-c: #8a6320;
+  box-shadow:
+    0 0 0 1px rgba(255, 224, 140, 0.55),
+    0 0 8px rgba(255, 210, 100, 0.22),
+    0 0 16px rgba(227, 185, 100, 0.1);
+  animation: frameGoldPulse 3.2s ease-in-out infinite;
+}
+
+/* Void */
+.has-cosmetic-frame[data-frame='void'] {
+  --frame-glow: rgba(160, 120, 255, 0.22);
+  --frame-glow-strong: rgba(196, 160, 255, 0.45);
+  --frame-ring-a: #e6d8ff;
+  --frame-ring-b: #a57cff;
+  --frame-ring-c: #3f246f;
+  box-shadow:
+    0 0 0 1px rgba(176, 140, 255, 0.48),
+    0 0 8px rgba(140, 96, 255, 0.2),
+    0 0 16px rgba(110, 70, 200, 0.1);
+  animation: frameVoidPulse 3.4s ease-in-out infinite;
+}
+
+/* Jade */
+.has-cosmetic-frame[data-frame='jade'] {
+  --frame-glow: rgba(110, 220, 160, 0.2);
+  --frame-glow-strong: rgba(160, 255, 200, 0.42);
+  --frame-ring-a: #d8ffe9;
+  --frame-ring-b: #6fdca0;
+  --frame-ring-c: #1f6a4a;
+  box-shadow:
+    0 0 0 1px rgba(130, 230, 170, 0.48),
+    0 0 8px rgba(90, 210, 140, 0.2),
+    0 0 16px rgba(60, 170, 110, 0.1);
+  animation: frameJadePulse 3s ease-in-out infinite;
+}
+
+/* Frame particle aura canvas (behind avatar content). */
+.avatar-frame-aura {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(1px) saturate(1);
+  opacity: 1;
+  mix-blend-mode: screen;
+}
+
+/* Keep avatar content above frame overlays. */
+.has-cosmetic-frame > img,
+.has-cosmetic-frame > .avatar-photo,
+.has-cosmetic-frame > .profile-rank-avatar,
+.has-cosmetic-frame > .leader-photo,
+.has-cosmetic-frame > .leader-rank-icon {
+  position: relative;
+  z-index: 2;
+  border-radius: inherit;
+}
+
+.has-cosmetic-frame > .settings-avatar-rank-badge,
+.has-cosmetic-frame > .profile-avatar-edit-hint {
+  z-index: 6;
+}
+
+@keyframes frameEmberPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 150, 90, 0.42), 0 0 7px rgba(255, 120, 60, 0.18), 0 0 14px rgba(255, 100, 40, 0.08); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 185, 125, 0.58), 0 0 10px rgba(255, 140, 70, 0.28), 0 0 20px rgba(255, 110, 40, 0.14); }
+}
+
+@keyframes frameGoldPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 224, 140, 0.5), 0 0 7px rgba(255, 210, 100, 0.18), 0 0 14px rgba(227, 185, 100, 0.08); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 240, 180, 0.68), 0 0 10px rgba(255, 224, 130, 0.28), 0 0 20px rgba(240, 200, 110, 0.14); }
+}
+
+@keyframes frameVoidPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(176, 140, 255, 0.45), 0 0 7px rgba(140, 96, 255, 0.18), 0 0 14px rgba(110, 70, 200, 0.09); }
+  50% { box-shadow: 0 0 0 1px rgba(200, 175, 255, 0.62), 0 0 10px rgba(165, 120, 255, 0.28), 0 0 20px rgba(130, 90, 230, 0.14); }
+}
+
+@keyframes frameJadePulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(130, 230, 170, 0.45), 0 0 7px rgba(90, 210, 140, 0.18), 0 0 14px rgba(60, 170, 110, 0.08); }
+  50% { box-shadow: 0 0 0 1px rgba(175, 250, 205, 0.62), 0 0 10px rgba(120, 235, 170, 0.28), 0 0 20px rgba(80, 200, 140, 0.14); }
+}
+
+@keyframes frameGlowPulse {
+  0%, 100% { opacity: 0.28; transform: scale(0.98); }
+  50% { opacity: 0.5; transform: scale(1.04); }
+}
+
+/* ===== Streak effects (extra layer on top of existing sparks) ===== */
+.leader-row[data-streak].streak-effect-flame:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(255, 220, 150, 0), rgba(255, 140, 70, var(--streak-alpha)), rgba(255, 220, 150, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(255, 120, 50, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 1.8) rgba(255, 90, 30, calc(var(--streak-alpha) * 0.35));
+}
+.leader-row[data-streak].streak-effect-flame:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.65) rgba(255, 140, 60, calc(var(--streak-alpha) * 0.72)));
+}
+
+.leader-row[data-streak].streak-effect-lightning:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(180, 225, 255, 0), rgba(120, 190, 255, var(--streak-alpha)), rgba(220, 245, 255, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(120, 190, 255, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 2) rgba(90, 140, 255, calc(var(--streak-alpha) * 0.35));
+  animation: leaderStreakPulse 1.6s ease-in-out infinite, streakLightningFlicker 0.18s steps(2, end) infinite;
+}
+.leader-row[data-streak].streak-effect-lightning:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.6) rgba(130, 200, 255, calc(var(--streak-alpha) * 0.68))) drop-shadow(0 0 1px rgba(220, 245, 255, 0.35));
+}
+
+.leader-row[data-streak].streak-effect-shadow:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(190, 160, 255, 0), rgba(150, 110, 255, var(--streak-alpha)), rgba(100, 70, 170, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(150, 110, 255, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 2.2) rgba(80, 50, 140, calc(var(--streak-alpha) * 0.4));
+  animation: leaderStreakPulse 3.2s ease-in-out infinite;
+}
+.leader-row[data-streak].streak-effect-shadow:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.65) rgba(160, 120, 255, calc(var(--streak-alpha) * 0.72)));
+}
+.leader-row[data-streak].streak-effect-shadow:not([data-streak='0']) {
+  box-shadow: inset 0 0 0 1px rgba(150, 110, 255, 0.08), 0 8px 24px rgba(30, 10, 50, 0.28);
+}
+
+@keyframes streakLightningFlicker {
+  0%, 100% { opacity: var(--streak-lo, 0.5); }
+  50% { opacity: 1; filter: brightness(1.25); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .has-cosmetic-frame[data-frame] {
+    animation: none !important;
+  }
+  .has-cosmetic-frame::before {
+    animation: none !important;
+  }
+  .leader-row.streak-effect-lightning:not([data-streak='0'])::after {
+    animation: none !important;
+  }
+}

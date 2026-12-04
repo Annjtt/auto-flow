@@ -1,4 +1,5 @@
 import { computeSynergies, getUnitDef, UNITS } from '../shared/content';
+import { applyTowerUpgrades, totalTowerUpgradeLevels } from '../shared/shop';
 import { TOWER_UNITS } from '../shared/towerUnits';
 import {
   TOWER_MAX_HEARTS,
@@ -31,6 +32,7 @@ import {
   XP_BUY_AMOUNT,
   XP_BUY_COST,
   XP_FOR_LEVEL,
+  type BattleSideModifiers,
   type BattleSnapshot,
   type GamePhase,
   type LobbySettings,
@@ -62,6 +64,7 @@ export interface TowerGameOptions {
   settings: LobbySettings;
   /** Personal best sent by the client; used for anti-farm meta rewards. */
   bestFloor: number;
+  towerUpgrades?: Record<string, number>;
   callbacks: TowerGameCallbacks;
 }
 
@@ -110,6 +113,12 @@ export class TowerGame {
   private floorsCleared = 0;
   private bossesDefeated = 0;
   private startedAt = Date.now();
+  private upgradeMods: BattleSideModifiers = {};
+  private upgradeGoldPerFloor = 0;
+  private upgradeXpPerFloor = 0;
+  private prepSeconds = TOWER_PREP_SECONDS;
+  private startGoldBonus = 0;
+  private startLevelBonus = 0;
 
   private battle: Battle | null = null;
   /** Seeds each combat differently so replaying a floor is not a fixed outcome. */
@@ -135,10 +144,30 @@ export class TowerGame {
     this.settings = options.settings;
     this.callbacks = options.callbacks;
     this.bestFloor = Math.max(0, Math.floor(options.bestFloor));
+    const baseHearts = Math.min(TOWER_MAX_HEARTS, Math.max(1, options.settings.startingLives || TOWER_MAX_HEARTS));
+    const upgrades = applyTowerUpgrades(
+      {
+        hearts: baseHearts,
+        maxHearts: baseHearts,
+        startGold: 0,
+        startLevel: 0,
+        prepSeconds: options.settings.prepSeconds || TOWER_PREP_SECONDS,
+        goldPerFloor: 0,
+        xpPerFloor: 0,
+        modifiers: {},
+      },
+      options.towerUpgrades,
+    );
+    this.hearts = Math.max(1, upgrades.hearts);
+    this.maxHearts = Math.max(this.hearts, upgrades.maxHearts);
+    this.prepSeconds = Math.max(10, upgrades.prepSeconds);
+    this.startGoldBonus = Math.max(0, upgrades.startGold);
+    this.startLevelBonus = Math.max(0, upgrades.startLevel);
+    this.upgradeGoldPerFloor = Math.max(0, upgrades.goldPerFloor);
+    this.upgradeXpPerFloor = Math.max(0, upgrades.xpPerFloor);
+    this.upgradeMods = upgrades.modifiers;
     const player = new GamePlayer(options.player.id, options.player.name, options.player.isBot);
     this.players = [player];
-    this.hearts = Math.min(TOWER_MAX_HEARTS, Math.max(1, options.settings.startingLives || TOWER_MAX_HEARTS));
-    this.maxHearts = this.hearts;
     this.initPool();
   }
 
@@ -148,8 +177,8 @@ export class TowerGame {
 
   start(): void {
     const player = this.player;
-    player.gold = this.settings.startingGold || TOWER_STARTING_GOLD;
-    player.level = Math.min(MAX_LEVEL, Math.max(1, this.settings.startingLevel || TOWER_STARTING_LEVEL));
+    player.gold = (this.settings.startingGold || TOWER_STARTING_GOLD) + this.startGoldBonus;
+    player.level = Math.min(MAX_LEVEL, Math.max(1, (this.settings.startingLevel || TOWER_STARTING_LEVEL) + this.startLevelBonus));
     player.xp = 0;
     player.lives = this.hearts;
     player.alive = true;
@@ -159,7 +188,7 @@ export class TowerGame {
     this.floor = 1;
     this.round = 1;
     this.phase = 'prep';
-    this.timeLeft = TOWER_PREP_SECONDS;
+    this.timeLeft = this.prepSeconds;
     this.callbacks.roomUpdate();
   }
 
@@ -210,9 +239,11 @@ export class TowerGame {
   private generateWave(): void {
     const floor = this.floor;
     const boss = towerIsBossFloor(floor);
-    const maxCost = Math.min(5, 1 + Math.ceil(floor / 3));
+    const normalMaxCost = Math.min(5, 1 + Math.ceil(floor / 3));
+    const bossAddMaxCost = floor <= 10 ? 2 : floor <= 20 ? 3 : 4;
+    const maxCost = boss ? Math.min(normalMaxCost, bossAddMaxCost) : normalMaxCost;
     const nonBossPool = TOWER_UNITS.filter((def) => !BOSS_IDS.has(def.id));
-    let budget = Math.round(2 + floor * 1.15 + (boss ? 5 : 0));
+    let budget = Math.round(2 + floor * 0.9 + (boss ? 1 : 0));
     const chosen: UnitDef[] = [];
     let bossId: string | null = null;
 
@@ -225,8 +256,9 @@ export class TowerGame {
       }
     }
 
+    const maxUnits = boss ? (floor <= 10 ? 3 : floor <= 20 ? 4 : 5) : 9;
     let guard = 0;
-    while (chosen.length < 9 && budget >= 1 && guard++ < 80) {
+    while (chosen.length < maxUnits && budget >= 1 && guard++ < 80) {
       const candidates = nonBossPool.filter((def) => def.cost <= budget && def.cost <= maxCost);
       if (candidates.length === 0) break;
       const pick = candidates[Math.floor(Math.random() * candidates.length)];
@@ -235,9 +267,15 @@ export class TowerGame {
     }
     if (chosen.length === 0) chosen.push(nonBossPool[0]);
 
-    const minCount = Math.min(8, 2 + Math.floor(floor / 2));
+    const minCount = boss
+      ? Math.min(maxUnits, floor <= 10 ? 2 : floor <= 20 ? 3 : 4)
+      : Math.min(7, 2 + Math.floor(Math.max(0, floor - 1) / 3));
     while (chosen.length < minCount) {
-      chosen.push(nonBossPool[Math.floor(Math.random() * nonBossPool.length)]);
+      const fillerPool = nonBossPool.filter((def) => def.cost <= maxCost);
+      const pick = (fillerPool.length > 0 ? fillerPool : nonBossPool)[
+        Math.floor(Math.random() * (fillerPool.length > 0 ? fillerPool.length : nonBossPool.length))
+      ];
+      chosen.push(pick);
     }
 
     const star = floor >= 36 ? 3 : floor >= 12 ? 2 : 1;
@@ -277,11 +315,23 @@ export class TowerGame {
   // ---------- Combat ----------
 
   private boardSide(): { ownerId: string; name: string; units: UnitView[]; modifiers: ReturnType<typeof towerModifiersForRelics> } {
+    const relicMods = towerModifiersForRelics(this.relics);
+    const up = this.upgradeMods;
+    const modifiers = {
+      hpMult: (relicMods.hpMult ?? 1) * (up.hpMult ?? 1),
+      attackMult: (relicMods.attackMult ?? 1) * (up.attackMult ?? 1),
+      attackSpeedMult: (relicMods.attackSpeedMult ?? 1) * (up.attackSpeedMult ?? 1),
+      spellPowerMult: (relicMods.spellPowerMult ?? 1) * (up.spellPowerMult ?? 1),
+      armorAdd: (relicMods.armorAdd ?? 0) + (up.armorAdd ?? 0),
+      lifestealAdd: (relicMods.lifestealAdd ?? 0) + (up.lifestealAdd ?? 0),
+      dodgeAdd: (relicMods.dodgeAdd ?? 0) + (up.dodgeAdd ?? 0),
+      critChanceAdd: (relicMods.critChanceAdd ?? 0) + (up.critChanceAdd ?? 0),
+    };
     return {
       ownerId: this.player.id,
       name: this.player.name,
       units: this.player.board.map((unit) => ({ ...unit })),
-      modifiers: towerModifiersForRelics(this.relics),
+      modifiers,
     };
   }
 
@@ -339,10 +389,13 @@ export class TowerGame {
       if (towerIsBossFloor(this.floor)) this.bossesDefeated += 1;
       const interest = Math.min(5, Math.floor(this.player.gold / 10));
       const income =
-        5 + this.floor + interest + towerRelicGoldPerFloor(this.relics);
+        5 + this.floor + interest + towerRelicGoldPerFloor(this.relics) + this.upgradeGoldPerFloor;
       this.player.gold += income;
       this.lastGoldEarned = income;
-      this.addXp(this.player, 2 + Math.floor(this.floor / 3) + towerRelicXpPerFloor(this.relics));
+      this.addXp(
+        this.player,
+        3 + Math.floor(this.floor / 2) + towerRelicXpPerFloor(this.relics) + this.upgradeXpPerFloor,
+      );
       this.callbacks.toast(
         this.player.id,
         `Этаж ${this.floor} пройден · +${income} золота` + (towerIsBossFloor(this.floor) ? ' · босс повержен!' : ''),
@@ -396,7 +449,7 @@ export class TowerGame {
     this.battleApplied = false;
     this.latestSnapshot = null;
     this.phase = 'prep';
-    this.timeLeft = this.settings.prepSeconds || TOWER_PREP_SECONDS;
+    this.timeLeft = this.prepSeconds;
     this.lastOutcome = null;
     this.player.lives = this.hearts;
     if (!this.player.locked) this.rollShop(this.player);

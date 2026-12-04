@@ -23,6 +23,13 @@ import {
 import { Net } from './net';
 import { traitIcon, traitLabel } from './icons';
 import { LeaderSparks } from './leaderSparks';
+import {
+  applyAvatarFrame,
+  getEquippedFrame,
+  getEquippedStreakEffect,
+  mountFrameAuras,
+  syncLocalAvatarFrames,
+} from './cosmetics';
 import { ArenaScene, type FloatTextKind, type MapId } from './scene';
 import { ShopPreview } from './shopPreview';
 import { loadTuningFromServer } from './tuningRuntime';
@@ -42,6 +49,28 @@ import {
   type TowerRunSummary,
   type TowerView,
 } from '../shared/tower';
+import {
+  SHOP_CATEGORIES,
+  buildMapShopItems,
+  describeTowerUpgradeEffect,
+  getShopItem,
+  setDynamicShopItems,
+  shopItemsByCategory,
+  towerUpgradePrice,
+  type ShopCategoryId,
+  type ShopItemDef,
+} from '../shared/shop';
+import {
+  buyItem,
+  ensureDefaultOwnership,
+  equipItem,
+  equippedMapId,
+  getAsh,
+  getTowerUpgrades,
+  isEquipped,
+  loadMeta,
+  ownedLevel,
+} from './meta';
 
 // Временный переключатель наборного шрифта: ?font=onest|golos|inter|rubik|nunito|manrope
 // (после выбора шрифта эту строку и пресеты в style.css можно оставить только для одного)
@@ -97,11 +126,18 @@ const MAP_OPTIONS: MapOption[] = BUILTIN_MAP_META.map((entry) => ({
   glow: entry.glow,
 }));
 
+function syncMapShopItems(): void {
+  // "Карты пока все будут бесплатными" — цена хранится в Map Lab и будет включена позже.
+  setDynamicShopItems(buildMapShopItems(getCustomMaps(), { allFree: true }));
+  ensureDefaultOwnership();
+}
+
 function mergeCustomMapOptions(): void {
   for (let index = MAP_OPTIONS.length - 1; index >= 0; index--) {
     if (!BUILTIN_MAP_META.some((entry) => entry.id === MAP_OPTIONS[index].id)) MAP_OPTIONS.splice(index, 1);
   }
   for (const doc of getCustomMaps()) {
+    if (doc.published !== true) continue;
     MAP_OPTIONS.push({
       id: doc.id,
       name: doc.name,
@@ -111,6 +147,7 @@ function mergeCustomMapOptions(): void {
       glow: doc.theme.accent,
     });
   }
+  syncMapShopItems();
 }
 
 function loadMap(): MapId {
@@ -414,6 +451,7 @@ const menuProfileBtn = byId<HTMLButtonElement>('menuProfileBtn');
 const menuLevelValue = byId('menuLevelValue');
 const menuPlayerName = byId('menuPlayerName');
 const menuXpFill = byId('menuXpFill');
+const menuAshValue = byId('menuAshValue');
 const playRankBadge = byId('playRankBadge');
 const mapCurrentName = byId('mapCurrentName');
 const menuMapName = byId('menuMapName');
@@ -741,19 +779,24 @@ function spawnFloatText(text: string, x: number, y: number, kind: FloatTextKind)
 }
 
 function renderMapGrid(): void {
+  const meta = loadMeta();
   mapGrid.innerHTML = MAP_OPTIONS.map((option) => {
     const selected = option.id === currentMap;
+    const shopItem = shopItemsByCategory('maps').find((entry) => entry.mapId === option.id);
+    const owned = !shopItem || shopItem.price === 0 || ownedLevel(meta, shopItem.id) > 0;
+    const locked = !owned;
     return `
-      <button class="map-card ${selected ? 'selected' : ''}" type="button"
+      <button class="map-card ${selected ? 'selected' : ''} ${locked ? 'locked' : ''}" type="button"
         data-map-choice="${option.id}"
         style="--map-light:${option.light};--map-dark:${option.dark};--map-glow:${option.glow}"
         aria-pressed="${selected}">
         <span class="map-art" aria-hidden="true">
           <span class="map-art-grid"></span>
           <span class="map-art-shade"></span>
+          ${locked ? `<span class="map-lock"><b>◈ ${shopItem?.price ?? 0}</b><small>В магазине</small></span>` : ''}
         </span>
         <span class="map-copy"><b>${option.name}</b><small>${option.subtitle}</small></span>
-        <span class="map-check" aria-hidden="true">✓</span>
+        <span class="map-check" aria-hidden="true">${locked ? '🔒' : '✓'}</span>
       </button>`;
   }).join('');
 }
@@ -898,6 +941,7 @@ function syncIdentityAvatars(rank: RankDef): void {
   menuAvatarIcon.alt = `${rank.id} · ${rank.name}`;
   menuAvatarIcon.title = `${rank.id} · ${rank.name}`;
   menuAvatarIcon.style.setProperty('--rank-tone', rank.tone);
+  syncLocalAvatarFrames();
 }
 
 function syncProgressUI(): void {
@@ -943,7 +987,20 @@ function syncNameLabels(): void {
   syncProgressUI();
 }
 
+function isMapOwned(id: MapId): boolean {
+  const item = shopItemsByCategory('maps').find((entry) => entry.mapId === id);
+  if (!item) return true; // custom/uncatalogued maps are free
+  if (item.price === 0) return true;
+  return ownedLevel(loadMeta(), item.id) > 0;
+}
+
 function selectMap(id: MapId): void {
+  if (!isMapOwned(id)) {
+    uiSound('error');
+    toast('Эта карта закрыта. Откройте её в магазине.', 'error');
+    openShopModal('maps');
+    return;
+  }
   const doc = getCustomMap(id);
   if (id === currentMap) {
     // Re-apply even for the same id: the custom map may have been edited in
@@ -1008,6 +1065,7 @@ function showScreen(name: ScreenName): void {
   }
   document.body.classList.toggle('in-game', name === 'game');
   document.body.classList.toggle('in-menu', name === 'menu' || name === 'auth');
+  if (name === 'menu') syncMenuAsh();
   if (name === 'game') scene.show();
   if (name === 'map') {
     renderMapGrid();
@@ -1392,6 +1450,7 @@ function resetToMenu(): void {
   gameOver.classList.add('hidden');
   byId('spectatorBanner').classList.add('hidden');
   showScreen('menu');
+  syncMenuAsh();
   net.send({ type: 'list_lobbies' });
   if (pendingTowerRestart) {
     pendingTowerRestart = false;
@@ -1917,13 +1976,19 @@ function renderPlayers(): void {
       // player's identity icon, replacing the old avatar glyphs.
       const photo = isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null;
       const displayRank = playerRankFor(player, isSelf);
+      const selfFrame = isSelf ? getEquippedFrame() : null;
+      const frameAttr = selfFrame ? ` data-frame="${selfFrame}"` : '';
+      const frameClass = selfFrame ? ' has-cosmetic-frame' : '';
       const leaderAvatar = photo
-        ? `<span class="leader-avatar has-photo"><img class="leader-photo" src="${photo}" alt="" decoding="async" /></span>`
-        : `<span class="leader-avatar" style="--rank-tone:${displayRank.tone}" title="${displayRank.id} · ${displayRank.name}">
+        ? `<span class="leader-avatar has-photo${frameClass}"${frameAttr}><img class="leader-photo" src="${photo}" alt="" decoding="async" /></span>`
+        : `<span class="leader-avatar${frameClass}"${frameAttr} style="--rank-tone:${displayRank.tone}" title="${displayRank.id} · ${displayRank.name}">
             <img class="leader-rank-icon" src="${displayRank.image}" alt="${displayRank.id} · ${displayRank.name}" draggable="false" />
           </span>`;
+      const selfStreakEffect = isSelf && player.streak > 0 ? getEquippedStreakEffect() : null;
+      const streakEffectAttr = selfStreakEffect ? ` data-streak-effect="${selfStreakEffect}"` : '';
+      const streakEffectClass = selfStreakEffect ? ` streak-effect-${selfStreakEffect}` : '';
       return `
-        <div class="${classes.join(' ')}" data-player-id="${escapeHtml(player.id)}" data-streak="${Math.min(8, Math.max(0, player.streak))}">
+        <div class="${classes.join(' ')}${streakEffectClass}" data-player-id="${escapeHtml(player.id)}" data-streak="${Math.min(8, Math.max(0, player.streak))}"${streakEffectAttr}>
           <span class="leader-rank ${rank === 1 ? 'first' : ''}">${rank}</span>
           ${leaderAvatar}
           <div class="leader-main">
@@ -1952,6 +2017,7 @@ function renderPlayers(): void {
     </div>
     <div class="leader-list">${rows}</div>`;
   leaderSparks.mount(playersPanel);
+  mountFrameAuras(playersPanel);
 }
 
 function heartPips(hearts: number, maxHearts: number): string {
@@ -2000,11 +2066,11 @@ function renderTowerPanel(tower: TowerView): void {
         <span>${bestFloor > 0 ? `рекорд · этаж ${bestFloor}` : 'рекорда пока нет'}</span>
       </div>
       <div class="tower-wave${tower.boss ? ' boss' : ''}">
-        <div class="tower-wave-head">
+        <div class="tower-wave-top">
           <span class="tower-wave-tag">${tower.boss ? 'БОСС' : 'ВОЛНА'}</span>
-          <b>${escapeHtml(tower.enemyName)}</b>
-          <small>${tower.enemyBoard.length} ${fighterWord(tower.enemyBoard.length)}</small>
+          <span class="tower-wave-count">${tower.enemyBoard.length} ${fighterWord(tower.enemyBoard.length)}</span>
         </div>
+        <div class="tower-wave-name">${escapeHtml(tower.enemyName)}</div>
         <div class="tower-enemy-chips">${enemyChips}</div>
       </div>
       <div class="tower-relic-head"><span>Реликвии</span><b>${tower.relics.length}</b></div>
@@ -2721,6 +2787,7 @@ function openProfileModal(): void {
   const avatarMicroModal = byId('avatarMicroModal');
   const avatarUploadBtn = byId<HTMLButtonElement>('avatarUploadBtn');
   const avatarRemoveBtn = byId<HTMLButtonElement>('avatarRemoveBtn');
+  applyAvatarFrame(avatarBtn, getEquippedFrame());
 
   const renderPreview = (): void => {
     avatarBtn.style.setProperty('--avatar-tone', rank.tone);
@@ -2735,6 +2802,7 @@ function openProfileModal(): void {
       </span>
       <span class="profile-avatar-edit-hint">Изменить</span>`;
     avatarRemoveBtn.disabled = !pendingPhoto;
+    applyAvatarFrame(avatarBtn, getEquippedFrame());
   };
 
   const profileModalEl = byId('profileModal');
@@ -2949,7 +3017,281 @@ function startTowerRun(): void {
   surrenderPending = false;
   relicModalKey = '';
   const meta = loadTowerMeta();
-  net.send({ type: 'quick_play', preset: 'tower', towerBestFloor: meta.bestFloor });
+  net.send({
+    type: 'quick_play',
+    preset: 'tower',
+    towerBestFloor: meta.bestFloor,
+    towerUpgrades: getTowerUpgrades(),
+  });
+}
+
+type StoreMode = 'shop' | 'inventory';
+
+function syncMenuAsh(): void {
+  if (menuAshValue) menuAshValue.textContent = String(getAsh());
+}
+
+function ashLabel(): string {
+  return `<span class="store-ash"><i aria-hidden="true">◈</i><b>${getAsh()}</b><small>пепел</small></span>`;
+}
+
+function storeTabButton(cat: (typeof SHOP_CATEGORIES)[number], active: ShopCategoryId, mode: StoreMode): string {
+  return `<button class="store-tab ${active === cat.id ? 'active' : ''}" type="button" data-store-tab="${cat.id}" data-store-mode="${mode}">
+    <span class="store-tab-icon" aria-hidden="true">${cat.icon}</span>
+    <span class="store-tab-copy"><b>${escapeHtml(cat.name)}</b><small>${escapeHtml(cat.subtitle)}</small></span>
+  </button>`;
+}
+
+function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mode: StoreMode): string {
+  const lvl = ownedLevel(state, item.id);
+  const owned = lvl > 0;
+  const equipped = isEquipped(state, item.id);
+  const maxed = lvl >= item.maxLevel;
+  const isUpgrade = item.category === 'tower' && !!item.upgrade;
+  const price = isUpgrade ? towerUpgradePrice(item, lvl) : item.price;
+  const canAfford = getAsh() >= price;
+  const buyDisabled = item.comingSoon || maxed || (!canAfford && !owned);
+  const statusClass = equipped ? 'is-equipped' : owned ? 'is-owned' : '';
+  const tag = item.tag ? `<span class="store-tag">${escapeHtml(item.tag)}</span>` : '';
+  const soon = item.comingSoon ? `<span class="store-tag soon">СКОРО</span>` : '';
+
+  let progress = '';
+  let action = '';
+  let priceLine = '';
+
+  if (isUpgrade) {
+    const pips = Array.from({ length: item.maxLevel }, (_, i) =>
+      `<i class="${i < lvl ? 'on' : ''}"></i>`,
+    ).join('');
+    const effect = lvl > 0 ? describeTowerUpgradeEffect(item, lvl) : '';
+    const next = !maxed ? describeTowerUpgradeEffect(item, lvl + 1) : 'Максимальный уровень';
+    progress = `
+      <div class="store-upgrade">
+        <div class="store-pips" aria-label="Уровень ${lvl} из ${item.maxLevel}">${pips}</div>
+        <div class="store-upgrade-meta"><span>Ур. ${lvl}/${item.maxLevel}</span>${effect ? `<small>${escapeHtml(effect)}</small>` : ''}</div>
+      </div>
+      <div class="store-next"><span>${maxed ? 'Улучшено полностью' : 'Следующий уровень'}</span><b>${escapeHtml(next)}</b></div>`;
+    if (mode === 'shop') {
+      action = maxed
+        ? `<span class="store-state owned">Максимум</span>`
+        : `<button class="btn btn-primary store-buy" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
+            <span>Улучшить</span><b>${price} ◈</b>
+          </button>`;
+    } else {
+      if (maxed) {
+        action = `<span class="store-state">Максимум</span>`;
+      } else if (owned) {
+        action = `<div class="store-inv-upgrade"><button class="btn btn-primary store-buy" type="button" data-store-switch="shop">Улучшить</button></div>`;
+      } else {
+        action = `<span class="store-state">Не куплено</span>`;
+      }
+    }
+  } else {
+    if (mode === 'shop') {
+      if (equipped) {
+        action = `<span class="store-state equipped">Экипировано</span>`;
+      } else if (owned) {
+        action = `<button class="btn store-equip" type="button" data-store-equip="${item.id}">Экипировать</button>`;
+      } else if (item.comingSoon) {
+        action = `<span class="store-state soon">Скоро</span>`;
+      } else {
+        action = `<button class="btn btn-primary store-buy" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
+            <span>Купить</span><b>${price} ◈</b>
+          </button>`;
+      }
+    } else {
+      if (equipped) action = `<span class="store-state equipped">Экипировано</span>`;
+      else if (owned) action = `<button class="btn btn-primary store-equip" type="button" data-store-equip="${item.id}">Экипировать</button>`;
+      else action = `<span class="store-state">Не куплено</span>`;
+    }
+    if (!owned && !item.comingSoon) {
+      priceLine = `<div class="store-price"><span>Цена</span><b>${price} ◈</b></div>`;
+    }
+  }
+
+  let artInner = `<span class="store-card-glyph" aria-hidden="true">${item.art}</span>`;
+  let artStyle = '';
+  if (item.category === 'maps' && item.mapId) {
+    const opt = MAP_OPTIONS.find((m) => m.id === item.mapId);
+    const doc = getCustomMap(item.mapId);
+    const light = opt?.light ?? doc?.theme.tiles.playerLight ?? '#cfd3e8';
+    const dark = opt?.dark ?? doc?.theme.tiles.playerDark ?? '#211f30';
+    const glow = opt?.glow ?? doc?.theme.accent ?? item.tone;
+    artStyle = ` style="--map-light:${light};--map-dark:${dark};--map-glow:${glow}"`;
+    artInner = `
+      <span class="map-art" aria-hidden="true">
+        <span class="map-art-grid"></span>
+        <span class="map-art-shade"></span>
+      </span>`;
+  }
+
+  return `<article class="store-card ${statusClass} ${isUpgrade ? 'is-upgrade' : ''} ${maxed ? 'is-maxed' : ''}" style="--store-tone:${item.tone}">
+    <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''}"${artStyle}>
+      ${artInner}
+      ${tag}${soon}
+      ${equipped ? '<span class="store-equipped-mark">✓</span>' : ''}
+    </div>
+    <div class="store-card-body">
+      <div class="store-card-head">
+        <b>${escapeHtml(item.name)}</b>
+        ${isUpgrade ? `<span class="store-lvl">LVL ${lvl}</span>` : ''}
+      </div>
+      <p>${escapeHtml(item.description)}</p>
+      ${progress}
+      ${priceLine}
+      <div class="store-card-foot">${action}</div>
+    </div>
+  </article>`;
+}
+
+function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
+  syncMapShopItems();
+  ensureDefaultOwnership();
+  const state = loadMeta();
+  syncMenuAsh();
+  const cats = SHOP_CATEGORIES;
+  const active = cats.some((c) => c.id === tab) ? tab : cats[0].id;
+  const items = shopItemsByCategory(active);
+  const title = mode === 'shop' ? 'Магазин' : 'Инвентарь';
+  const sub =
+    mode === 'shop'
+      ? 'Улучшайте башню, открывайте карты и собирайте косметику.'
+      : 'Всё купленное здесь. Экипируйте карты, рамки и эффекты.';
+  const visibleItems =
+    mode === 'inventory'
+      ? items.filter((item) => ownedLevel(state, item.id) > 0)
+      : items;
+  const empty =
+    mode === 'inventory'
+      ? `<div class="store-empty"><b>Пока пусто</b><p>Купите предметы в магазине, и они появятся здесь.</p><button class="btn btn-primary" type="button" data-store-switch="shop">В магазин</button></div>`
+      : `<div class="store-empty"><b>Скоро</b><p>В этой категории пока нет товаров.</p></div>`;
+
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="storeModal">
+      <div class="modal store-modal">
+        <header class="store-head">
+          <div class="store-head-left">
+            <div class="store-title">
+              <h2>${title}</h2>
+              <p>${sub}</p>
+            </div>
+          </div>
+          <div class="store-head-right">
+            ${ashLabel()}
+            <div class="store-mode-switch">
+              <button class="store-mode-btn ${mode === 'shop' ? 'active' : ''}" type="button" data-store-switch="shop">Магазин</button>
+              <button class="store-mode-btn ${mode === 'inventory' ? 'active' : ''}" type="button" data-store-switch="inventory">Инвентарь</button>
+            </div>
+            <button class="menu-orb tiny" id="closeStore" type="button" aria-label="Закрыть" title="Закрыть">
+              <span class="orb-glyph close" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+        <div class="store-layout">
+          <aside class="store-tabs" aria-label="Категории">
+            ${cats.map((cat) => storeTabButton(cat, active, mode)).join('')}
+          </aside>
+          <section class="store-content">
+            <div class="store-content-head">
+              <div>
+                <b>${escapeHtml(cats.find((c) => c.id === active)?.name ?? '')}</b>
+                <small>${escapeHtml(cats.find((c) => c.id === active)?.subtitle ?? '')}</small>
+              </div>
+              <span class="store-count">${visibleItems.length} ${mode === 'inventory' ? 'в наличии' : 'товаров'}</span>
+            </div>
+            <div class="store-grid ${visibleItems.length === 0 ? 'is-empty' : ''} ${active === 'maps' ? 'is-maps' : ''}">
+              ${visibleItems.length > 0 ? visibleItems.map((item) => storeItemCard(item, state, mode)).join('') : empty}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>`;
+
+  const modal = byId('storeModal');
+  byId('closeStore').addEventListener('click', closeModal);
+  modal.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    if (target.id === 'storeModal') {
+      closeModal();
+      return;
+    }
+    const switchMode = target.closest<HTMLElement>('[data-store-switch]')?.dataset.storeSwitch as StoreMode | undefined;
+    if (switchMode) {
+      uiSound('tap');
+      renderStoreModal(switchMode, active);
+      return;
+    }
+    const tabBtn = target.closest<HTMLElement>('[data-store-tab]');
+    if (tabBtn?.dataset.storeTab) {
+      uiSound('tap');
+      renderStoreModal(mode, tabBtn.dataset.storeTab as ShopCategoryId);
+      return;
+    }
+    const buyBtn = target.closest<HTMLElement>('[data-store-buy]');
+    if (buyBtn?.dataset.storeBuy) {
+      const res = buyItem(buyBtn.dataset.storeBuy);
+      if (res.ok) {
+        uiSound('buy');
+        const item = getShopItem(buyBtn.dataset.storeBuy);
+        if (item?.category === 'maps' && item.mapId) {
+          // Keep map selection in sync when bought from shop
+          const mapId = item.mapId as MapId;
+          if (MAP_OPTIONS.some((m) => m.id === mapId)) {
+            currentMap = mapId;
+            localStorage.setItem('afterchess.map', currentMap);
+            scene.setMap(currentMap, getCustomMap(currentMap));
+            menuBackdrop?.setMap(currentMap, getCustomMap(currentMap));
+            renderMapGrid();
+            syncMapLabels();
+          }
+        }
+        renderStoreModal(mode, active);
+      } else {
+        uiSound('error');
+        toast(res.reason ?? 'Не удалось купить', 'error');
+      }
+      return;
+    }
+    const equipBtn = target.closest<HTMLElement>('[data-store-equip]');
+    if (equipBtn?.dataset.storeEquip) {
+      const res = equipItem(equipBtn.dataset.storeEquip);
+      if (res.ok) {
+        uiSound('select');
+        const item = getShopItem(equipBtn.dataset.storeEquip);
+        if (item?.category === 'maps' && item.mapId) {
+          const mapId = item.mapId as MapId;
+          if (MAP_OPTIONS.some((m) => m.id === mapId)) {
+            currentMap = mapId;
+            localStorage.setItem('afterchess.map', currentMap);
+            scene.setMap(currentMap, getCustomMap(currentMap));
+            menuBackdrop?.setMap(currentMap, getCustomMap(currentMap));
+            renderMapGrid();
+            syncMapLabels();
+          }
+        }
+        renderStoreModal(mode, active);
+        syncName();
+        syncLocalAvatarFrames();
+        if (item?.category === 'frames' || item?.category === 'streaks') {
+          playersSig = '';
+          if (room) renderPlayers();
+        }
+      } else {
+        uiSound('error');
+        toast(res.reason ?? 'Не удалось экипировать', 'error');
+      }
+    }
+  });
+}
+
+function openShopModal(tab: ShopCategoryId = 'tower'): void {
+  uiSound('open');
+  renderStoreModal('shop', tab);
+}
+
+function openInventoryModal(tab: ShopCategoryId = 'tower'): void {
+  uiSound('open');
+  renderStoreModal('inventory', tab);
 }
 
 function openModesModal(): void {
@@ -3059,6 +3401,7 @@ function showTowerOver(summary: TowerRunSummary): void {
   const award = awardTowerRun(summary);
   net.setProfileLevel(levelForXp(playerXp()));
   syncProgressUI();
+  syncMenuAsh();
 
   const xpNow = playerXp();
   const level = levelForXp(xpNow);
@@ -3734,8 +4077,8 @@ byId('menuProfileBtn').addEventListener('click', openProfileModal);
 byId('menuSettingsBtn').addEventListener('click', openGameSettingsModal);
 byId('menuModesBtn').addEventListener('click', openModesModal);
 byId('menuNetworkBtn').addEventListener('click', openNetworkModal);
-byId('menuShopBtn').addEventListener('click', () => toast('Магазин появится в следующем обновлении.'));
-byId('menuInventoryBtn').addEventListener('click', () => toast('Инвентарь появится в следующем обновлении.'));
+byId('menuShopBtn').addEventListener('click', () => openShopModal('tower'));
+byId('menuInventoryBtn').addEventListener('click', () => openInventoryModal('tower'));
 document.addEventListener('click', (event) => {
   const toggle = (event.target as HTMLElement).closest('#soundToggle, [data-sound-toggle]');
   if (toggle) {
@@ -4024,6 +4367,7 @@ if (storedName) {
   playerNameInput.value = storedName;
 }
 async function boot(): Promise<void> {
+  ensureDefaultOwnership();
   // Pull the tuning published from the Unit Lab before the first room state
   // arrives, so new models, animations and stats all use the same values.
   await loadTuningFromServer();
@@ -4033,11 +4377,17 @@ async function boot(): Promise<void> {
   mergeCustomMapOptions();
   const stored = storedMapId();
   currentMap = stored && MAP_OPTIONS.some((entry) => entry.id === stored) ? stored : currentMap;
+  if (!isMapOwned(currentMap)) {
+    const equipped = equippedMapId();
+    currentMap = equipped && MAP_OPTIONS.some((entry) => entry.id === equipped) ? (equipped as MapId) : 'jaddy';
+    localStorage.setItem('afterchess.map', currentMap);
+  }
   scene.setMap(currentMap, getCustomMap(currentMap));
   renderMapGrid();
   syncMapLabels();
   syncNameLabels();
   syncAvatarUI();
+  syncMenuAsh();
   syncSoundToggles();
   setupAuth();
   setupAuthListeners();

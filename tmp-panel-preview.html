@@ -1,47 +1,291 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="./src/client/style.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leaderboard / Streak Preview</title>
+    <link rel="stylesheet" href="/src/client/fonts.css" />
+    <link rel="stylesheet" href="/src/client/style.css" />
+    <link rel="stylesheet" href="/src/client/overhaul.css" />
+    <link rel="stylesheet" href="/src/client/cosmetics.css" />
     <style>
-      body { padding: 30px; }
-      .preview { display: flex; gap: 28px; align-items: flex-start; }
-      .players-panel { max-height: none; width: 172px; }
+      body {
+        margin: 0;
+        padding: 24px;
+        background: radial-gradient(circle at top, #221d28 0%, #141218 55%, #100f14 100%);
+        color: #f3ead8;
+        font-family: 'Space Grotesk', system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 6px; font-size: 22px; }
+      .sub { margin: 0 0 18px; opacity: 0.75; font-size: 13px; }
+      .preview-wrap {
+        display: grid;
+        grid-template-columns: 340px minmax(280px, 360px);
+        gap: 24px;
+        align-items: start;
+      }
+      .players-panel {
+        width: 100%;
+        max-height: none;
+        position: relative;
+      }
+      .controls {
+        display: grid;
+        gap: 10px;
+        padding: 14px;
+        border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 12px;
+        background: rgba(255,255,255,0.04);
+        backdrop-filter: blur(6px);
+      }
+      .controls label { display: grid; gap: 4px; font-size: 13px; }
+      .controls select, .controls input[type="range"] {
+        width: 100%;
+      }
+      .controls select {
+        background: #1d1a22;
+        color: #f3ead8;
+        border: 1px solid rgba(255,255,255,0.14);
+        border-radius: 8px;
+        padding: 8px 10px;
+      }
+      .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .value { font-size: 12px; opacity: 0.8; }
+      .hint { font-size: 12px; opacity: 0.72; line-height: 1.45; }
+      .avatars-preview {
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      }
+      .avatar-pick {
+        width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.14);
+        background: rgba(255,255,255,0.04); padding: 0; cursor: pointer; position: relative;
+      }
+      .avatar-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .avatar-pick.active { outline: 2px solid #e3b964; outline-offset: 2px; }
+      @media (max-width: 800px) {
+        .preview-wrap { grid-template-columns: 1fr; }
+      }
     </style>
   </head>
   <body>
-    <div id="app"><div class="preview">
-      <div class="players-panel">
-        <div class="player-chip self has-streak streak-warm" style="--streak:2">
-          <span class="streak-flare"><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><s></s><s></s><s></s><s></s></span>
-          <div class="chip-head"><span class="chip-rank">1</span><span class="chip-name">Странник</span><span class="chip-lives">28<small>/30</small></span></div>
-          <div class="chip-hp"><span class="chip-hp-fill" style="width:93.3%"></span></div>
-          <div class="chip-foot"><span class="chip-streak"><b>2</b><s></s><s></s><s></s><s></s></span><span class="chip-meta">ур. 5</span></div>
+    <div id="app">
+      <h1>Превью серий побед / лидерборда</h1>
+      <p class="sub">Актуальная разметка (`leader-row`) + реальные `LeaderSparks` и косметика.</p>
+
+      <div class="preview-wrap">
+        <div class="players-panel" id="playersPanel">
+          <div class="panel-head">
+            <span id="panelTitle">Таблица лидеров</span>
+            <b id="panelCount">5 / 5</b>
+          </div>
+          <div class="leader-list" id="leaderList"></div>
         </div>
-        <div class="player-chip has-streak streak-hot" style="--streak:4">
-          <span class="streak-flare"><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><s></s><s></s><s></s><s></s></span>
-          <div class="chip-head"><span class="chip-rank">2</span><span class="chip-name">Ариэль · ИИ</span><span class="chip-lives">21<small>/30</small></span></div>
-          <div class="chip-hp"><span class="chip-hp-fill" style="width:70%"></span></div>
-          <div class="chip-foot"><span class="chip-streak"><b>4</b><s></s><s></s><s></s><s></s></span><span class="chip-meta">ур. 4</span></div>
-        </div>
-        <div class="player-chip has-streak streak-blaze next-opponent" style="--streak:6">
-          <span class="streak-flare"><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><s></s><s></s><s></s><s></s></span>
-          <div class="chip-head"><span class="chip-rank">3</span><span class="chip-name">Кровавый лорд</span><span class="chip-lives">14<small>/30</small></span></div>
-          <div class="chip-hp"><span class="chip-hp-fill" style="width:46.6%"></span></div>
-          <div class="chip-foot"><span class="chip-streak"><b>6</b><s></s><s></s><s></s><s></s></span><span class="chip-opponent">соперник</span><span class="chip-meta">ур. 6</span></div>
-        </div>
-        <div class="player-chip has-streak streak-inferno" style="--streak:8">
-          <span class="streak-flare"><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><s></s><s></s><s></s><s></s></span>
-          <div class="chip-head"><span class="chip-rank">4</span><span class="chip-name">Пепельный</span><span class="chip-lives">7<small>/30</small></span></div>
-          <div class="chip-hp"><span class="chip-hp-fill" style="width:23.3%"></span></div>
-          <div class="chip-foot"><span class="chip-streak"><b>8</b><s></s><s></s><s></s><s></s></span><span class="chip-meta">ур. 7</span></div>
-        </div>
-        <div class="player-chip hp-low" style="--streak:0">
-          <div class="chip-head"><span class="chip-rank">5</span><span class="chip-name">Тень</span><span class="chip-lives">3<small>/30</small></span></div>
-          <div class="chip-hp"><span class="chip-hp-fill" style="width:10%"></span></div>
-          <div class="chip-foot"><span class="chip-streak loss"><b>−2</b><s></s><s></s><s></s><s></s></span><span class="chip-meta">ур. 3</span></div>
+
+        <div class="controls">
+          <label>
+            Режим
+            <select id="modeSelect">
+              <option value="leaderboard">Обычный лидерборд</option>
+              <option value="levels">Список 8 уровней streak (1-8)</option>
+            </select>
+          </label>
+
+          <label>
+            Эффект серии (тест)
+            <select id="effectSelect">
+              <option value="">Без эффекта (базовые искры)</option>
+              <option value="flame" selected>Пламя (flame)</option>
+              <option value="lightning">Молния (lightning)</option>
+              <option value="shadow">Тень (shadow)</option>
+            </select>
+          </label>
+
+          <div class="row2">
+            <label>
+              Рамка
+              <select id="frameSelect">
+                <option value="">Без рамки</option>
+                <option value="ember">Угольная</option>
+                <option value="gold">Золотая</option>
+                <option value="void">Пустота</option>
+                <option value="jade">Нефрит</option>
+              </select>
+            </label>
+            <label id="selfStreakWrap">
+              Streak (self)
+              <input id="streakInput" type="range" min="0" max="8" value="4" />
+              <span class="value" id="streakValue">4</span>
+            </label>
+          </div>
+
+          <label>
+            Аватар (для self / демо)
+            <div class="avatars-preview" id="avatarPicks"></div>
+          </label>
+
+          <div class="hint">
+            В режиме "8 уровней" показываются 8 строк одного эффекта (streak 1..8), чтобы сравнить интенсивность.
+            В режиме лидерборда эффект применяется к self-строке.
+          </div>
         </div>
       </div>
-    </div></div>
+    </div>
+
+    <script type="module">
+      import { LeaderSparks } from '/src/client/leaderSparks.ts';
+      import { applyAvatarFrame, mountFrameAuras } from '/src/client/cosmetics.ts';
+
+      const panel = document.getElementById('playersPanel');
+      const list = document.getElementById('leaderList');
+      const panelTitle = document.getElementById('panelTitle');
+      const panelCount = document.getElementById('panelCount');
+      const modeSelect = document.getElementById('modeSelect');
+      const effectSelect = document.getElementById('effectSelect');
+      const frameSelect = document.getElementById('frameSelect');
+      const streakInput = document.getElementById('streakInput');
+      const streakValue = document.getElementById('streakValue');
+      const selfStreakWrap = document.getElementById('selfStreakWrap');
+      const avatarPicks = document.getElementById('avatarPicks');
+
+      const RANKS = [
+        { id: 'A', name: 'Apostle', img: '/img/ranks/apostle.svg', tone: '#ff7a8c' },
+        { id: 'B', name: 'Demigod', img: '/img/ranks/demigod.svg', tone: '#f0a35e' },
+        { id: 'C', name: 'Leviathan', img: '/img/ranks/leviathan.svg', tone: '#a98bf5' },
+        { id: 'D', name: 'Apollo', img: '/img/ranks/apollo.svg', tone: '#7fda9c' },
+        { id: 'E', name: 'Nova', img: '/img/ranks/nova.svg', tone: '#63d4e6' },
+        { id: 'F', name: 'Outsider', img: '/img/ranks/outsider.svg', tone: '#93a1b3' },
+      ];
+      let selectedAvatar = RANKS[0];
+
+      function avatarHtml(rank, extraClass = '', frame = null) {
+        const frameAttr = frame ? ` data-frame="${frame}"` : '';
+        const frameClass = frame ? ' has-cosmetic-frame' : '';
+        return `
+          <span class="leader-avatar ${extraClass}${frameClass}"${frameAttr} style="--rank-tone:${rank.tone}" title="${rank.id} - ${rank.name}">
+            <img class="leader-rank-icon" src="${rank.img}" alt="${rank.id}" draggable="false" />
+          </span>`;
+      }
+
+      function rowHtml({ rankPos, name, lives, maxLives = 30, level, streak, isSelf, isOpponent, isBot, dead, avatarRank, effect, frame, showEffectClass }) {
+        const classes = ['leader-row'];
+        if (isSelf) classes.push('self');
+        if (isOpponent) classes.push('next-opponent');
+        if (dead) classes.push('dead');
+        if (showEffectClass && effect && streak > 0) classes.push(`streak-effect-${effect}`);
+        const effectAttr = (showEffectClass && effect && streak > 0) ? ` data-streak-effect="${effect}"` : '';
+        const streakHtml = streak > 0
+          ? `<span class="leader-streak hot">🔥 ${streak}</span>`
+          : streak < 0
+            ? `<span class="leader-streak cold">❄ ${Math.abs(streak)}</span>`
+            : '';
+        const hp = Math.max(0, Math.min(100, (lives / maxLives) * 100));
+        const avatar = avatarHtml(avatarRank, '', frame);
+        return `
+          <div class="${classes.join(' ')}" data-player-id="${name}" data-streak="${Math.max(0, Math.min(8, streak))}"${effectAttr}>
+            <span class="leader-rank ${rankPos === 1 ? 'first' : ''}">${rankPos}</span>
+            ${avatar}
+            <div class="leader-main">
+              <div class="leader-line">
+                <b class="leader-name">${name}</b>
+                ${isBot ? '<span class="bot-tag">бот</span>' : ''}
+                ${isOpponent ? '<span class="opp-tag">следующий</span>' : ''}
+                <span class="leader-lives">${lives}</span>
+              </div>
+              <div class="leader-hp" role="progressbar" aria-valuemin="0" aria-valuemax="${maxLives}" aria-valuenow="${lives}" aria-label="Здоровье">
+                <i style="width:${hp.toFixed(1)}%"></i>
+              </div>
+              <div class="leader-meta">
+                <span>lvl. ${level}</span>
+                ${streakHtml}
+                ${dead ? '<span class="dead-tag">выбыл</span>' : ''}
+              </div>
+            </div>
+          </div>`;
+      }
+
+      function renderAvatarPicks() {
+        avatarPicks.innerHTML = '';
+        RANKS.forEach((rank) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'avatar-pick' + (rank.id === selectedAvatar.id ? ' active' : '');
+          btn.title = `${rank.id} - ${rank.name}`;
+          btn.innerHTML = `<img src="${rank.img}" alt="${rank.id}" draggable="false" />`;
+          btn.addEventListener('click', () => {
+            selectedAvatar = rank;
+            renderAvatarPicks();
+            render();
+          });
+          avatarPicks.appendChild(btn);
+        });
+      }
+
+      function renderLeaderboard() {
+        const streak = Math.max(0, Math.min(8, Number(streakInput.value || 0)));
+        const effect = effectSelect.value;
+        const frame = frameSelect.value || null;
+        streakValue.textContent = String(streak);
+        panelTitle.textContent = 'Таблица лидеров';
+        panelCount.textContent = '5 / 5';
+        selfStreakWrap.style.display = '';
+
+        list.innerHTML = [
+          rowHtml({ rankPos: 1, name: 'Игрок (я)', lives: 28, level: 6, streak, isSelf: true, avatarRank: selectedAvatar, effect, frame, showEffectClass: true }),
+          rowHtml({ rankPos: 2, name: 'Соперник', lives: 21, level: 5, streak: 2, isOpponent: true, avatarRank: RANKS[1], effect, frame: null, showEffectClass: false }),
+          rowHtml({ rankPos: 3, name: 'Бот Альфа', lives: 14, level: 4, streak: 0, isBot: true, avatarRank: RANKS[2], effect, frame: null, showEffectClass: false }),
+          rowHtml({ rankPos: 4, name: 'Игрок 4', lives: 7, level: 3, streak: -2, avatarRank: RANKS[3], effect, frame: null, showEffectClass: false }),
+          rowHtml({ rankPos: 5, name: 'Выбыл', lives: 0, level: 2, streak: 0, dead: true, avatarRank: RANKS[4], effect, frame: null, showEffectClass: false }),
+        ].join('');
+      }
+
+      function renderLevels() {
+        const effect = effectSelect.value;
+        const frame = frameSelect.value || null;
+        panelTitle.textContent = `Серия: ${effect || 'без эффекта'} (8 уровней)`;
+        panelCount.textContent = '8';
+        selfStreakWrap.style.display = 'none';
+
+        const rows = [];
+        for (let s = 1; s <= 8; s++) {
+          rows.push(rowHtml({
+            rankPos: s,
+            name: `Streak ${s}`,
+            lives: Math.max(3, 30 - s * 2),
+            level: Math.min(9, 2 + s),
+            streak: s,
+            isSelf: s === 4,
+            isOpponent: s === 6,
+            avatarRank: selectedAvatar,
+            effect,
+            frame,
+            showEffectClass: !!effect,
+          }));
+        }
+        list.innerHTML = rows.join('');
+      }
+
+      const sparks = new LeaderSparks({ ignoreReducedMotion: true });
+      window.__sparks = sparks;
+
+      function render() {
+        if (modeSelect.value === 'levels') renderLevels();
+        else renderLeaderboard();
+        // Spark system reads DOM; remount is safe.
+        sparks.mount(panel);
+        mountFrameAuras(panel);
+      }
+
+      modeSelect.addEventListener('change', render);
+      effectSelect.addEventListener('change', render);
+      frameSelect.addEventListener('change', render);
+      streakInput.addEventListener('input', render);
+
+      renderAvatarPicks();
+      render();
+    </script>
   </body>
 </html>
+
+
+
+
+

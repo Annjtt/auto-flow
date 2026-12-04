@@ -1758,6 +1758,19 @@ function renderMapInspector(doc: MapDoc): void {
       <p class="section-hint" style="margin-top:8px">Окружение задаёт скалы, деревья и декор вокруг арены. Тема и объекты остаются вашими.</p>
     </div>
 
+    ${
+      readOnly
+        ? ''
+        : `<div class="panel-section">
+            <div class="section-head"><span>Публикация и магазин</span><small>${doc.published ? 'видна в игре' : 'черновик'}</small></div>
+            ${checkField('published', 'Опубликовать в магазине', 'Карта появится во вкладке «Карты» в игре', doc.published === true, false)}
+            <div class="field-grid two" style="margin-top:10px">
+              ${numberField('price', 'Стоимость (пепел)', doc.price ?? 0, 0, 99999, 1, false)}
+            </div>
+            <p class="section-hint" style="margin-top:8px">0 = бесплатно. Стоимость можно менять в любое время; после «Применить в игру» магазин подхватит изменение.</p>
+          </div>`
+    }
+
     <div class="panel-section">
       <div class="section-head"><span>Свет и небо</span><small>${theme.accent}</small></div>
       <div class="color-fields">
@@ -2407,6 +2420,13 @@ function applyInspectorValue(input: HTMLInputElement | HTMLSelectElement): boole
   const previousBase = path === 'base' ? doc.base : null;
   setByPath(target, path, value);
 
+  if (path === 'price') {
+    doc.price = Math.max(0, Math.floor(Number(doc.price) || 0));
+  }
+  if (path === 'published') {
+    doc.published = doc.published === true;
+  }
+
   if (path === 'name') {
     doc.theme.label = doc.name;
   }
@@ -2426,6 +2446,7 @@ function applyInspectorValue(input: HTMLInputElement | HTMLSelectElement): boole
   }
   const rerenderInspector =
     path === 'base' ||
+    path === 'published' ||
     path === 'animation.enabled' ||
     path.endsWith('.property') ||
     (input.dataset.type === 'bool' && path.startsWith('env.'));

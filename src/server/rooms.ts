@@ -13,6 +13,7 @@ import {
 } from '../shared/types';
 import { Game } from './game';
 import { TOWER_MAX_HEARTS, TOWER_PREP_SECONDS, TOWER_STARTING_GOLD } from '../shared/tower';
+import { totalTowerUpgradeLevels } from '../shared/shop';
 import { TowerGame } from './tower';
 
 export interface Session {
@@ -95,6 +96,11 @@ export function sanitizeSettings(input: Partial<LobbySettings> = {}): LobbySetti
     aiFill: input.aiFill !== false,
     privateLobby: input.privateLobby === true,
   };
+}
+
+function sanitizeTowerUpgrades(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  return totalTowerUpgradeLevels(raw as Record<string, number>);
 }
 
 export class RoomManager {
@@ -391,6 +397,7 @@ export class RoomManager {
         : 0;
     const bestFloor = Math.max(session.towerBestFloor ?? 0, requestedBest);
     session.towerBestFloor = bestFloor;
+    const towerUpgrades = sanitizeTowerUpgrades(message.towerUpgrades);
     const settings = sanitizeSettings({
       ...DEFAULT_SETTINGS,
       maxPlayers: 1,
@@ -437,6 +444,7 @@ export class RoomManager {
       player: { id: session.id, name: session.name, isBot: false },
       settings,
       bestFloor,
+      towerUpgrades,
       callbacks: {
         roomUpdate: () => this.broadcastRoom(roomRef),
         sendBattle: (playerId, snapshot) => {

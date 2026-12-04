@@ -275,7 +275,7 @@ export type ClientMessage =
   | { type: 'list_lobbies' }
   | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings> }
   | { type: 'join_lobby'; code: string }
-  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number }
+  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number; towerUpgrades?: Record<string, number> }
   | { type: 'tower_choose_relic'; relicId: string }
   | { type: 'leave_lobby' }
   | { type: 'ready'; ready: boolean }

@@ -13,12 +13,12 @@
     <link rel="preload" href="/img/win.png" as="image" />
     <link rel="preload" href="/img/loss.png" as="image" />
     <link rel="preload" href="/img/effects/loading.gif" as="image" />
-    <script type="module" crossorigin src="/assets/game-MFZN3biS.js"></script>
+    <script type="module" crossorigin src="/assets/game-dEJ5pz-E.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/pointLight-DtMIqn9f.js">
     <link rel="modulepreload" crossorigin href="/assets/tuning-D-oEO9Dt.js">
-    <link rel="modulepreload" crossorigin href="/assets/mapObjects-B8uGmNRE.js">
+    <link rel="modulepreload" crossorigin href="/assets/mapObjects-Bndl9JS5.js">
     <link rel="stylesheet" crossorigin href="/assets/pointLight-DYwN_Bcv.css">
-    <link rel="stylesheet" crossorigin href="/assets/game-C0ayeCye.css">
+    <link rel="stylesheet" crossorigin href="/assets/game-C0wutxVt.css">
   </head>
   <body data-map="jaddy" data-body-font="onest">
     <div id="app">
@@ -74,10 +74,8 @@
             <span class="profile-xp" aria-hidden="true"><i id="menuXpFill"></i></span>
           </button>
           <div class="menu-brand-icon" aria-hidden="true"><span class="brand-rune"></span></div>
-          <div class="menu-wallet" aria-label="Игровая валюта">
-            <span class="wallet-item" title="Золото"><span class="wallet-icon coin" aria-hidden="true"></span><b>0</b></span>
-            <span class="wallet-item" title="Кристаллы"><span class="wallet-icon gem" aria-hidden="true"></span><b>0</b></span>
-            <span class="wallet-item" title="Сезон"><span class="wallet-icon season" aria-hidden="true"></span><b>I</b></span>
+          <div class="menu-wallet" aria-label="Пепел">
+            <span class="wallet-item" title="Пепел"><i aria-hidden="true">◈</i><b id="menuAshValue">0</b></span>
           </div>
           <button id="soundToggle" class="menu-gear sound-toggle" type="button" aria-pressed="false" aria-label="Звук включён" title="Звук включён">
             <svg class="sound-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -118,12 +116,10 @@
             <button id="menuShopBtn" class="menu-orb menu-action-orb" type="button" aria-label="Магазин" title="Магазин">
               <span class="orb-glyph shop" aria-hidden="true"></span>
               <span class="menu-action-label" aria-hidden="true">Магазин</span>
-              <span class="menu-soon" aria-hidden="true"></span>
             </button>
             <button id="menuInventoryBtn" class="menu-orb menu-action-orb" type="button" aria-label="Инвентарь" title="Инвентарь">
               <span class="orb-glyph inventory" aria-hidden="true"></span>
               <span class="menu-action-label" aria-hidden="true">Инвентарь</span>
-              <span class="menu-soon" aria-hidden="true"></span>
             </button>
           </div>
         </div>
