@@ -96,6 +96,51 @@
   animation: frameJadePulse 3s ease-in-out infinite;
 }
 
+/* Electric */
+.has-cosmetic-frame[data-frame='electric'] {
+  --frame-glow: rgba(120, 200, 255, 0.24);
+  --frame-glow-strong: rgba(180, 235, 255, 0.45);
+  --frame-ring-a: #e8f8ff;
+  --frame-ring-b: #7fc8ff;
+  --frame-ring-c: #2f5f9a;
+  box-shadow:
+    0 0 0 1px rgba(140, 210, 255, 0.45),
+    0 0 8px rgba(120, 200, 255, 0.18),
+    0 0 16px rgba(80, 140, 255, 0.1);
+}
+
+.has-cosmetic-frame[data-frame='electric'].frame-electric-flash {
+  animation: frameElectricPulse 0.32s ease-out 1;
+}
+
+/* Shadow */
+.has-cosmetic-frame[data-frame='shadow'] {
+  --frame-glow: rgba(35, 35, 42, 0.32);
+  --frame-glow-strong: rgba(110, 110, 125, 0.24);
+  --frame-ring-a: #8a8a96;
+  --frame-ring-b: #3a3a44;
+  --frame-ring-c: #0f0f14;
+  box-shadow:
+    0 0 0 1px rgba(120, 120, 135, 0.5),
+    0 0 7px rgba(20, 20, 28, 0.32),
+    0 0 14px rgba(0, 0, 0, 0.24);
+  animation: frameShadowPulse 2.8s ease-in-out infinite;
+}
+
+/* Confetti */
+.has-cosmetic-frame[data-frame='confetti'] {
+  --frame-glow: rgba(255, 140, 210, 0.26);
+  --frame-glow-strong: rgba(255, 190, 235, 0.5);
+  --frame-ring-a: #ffe3f5;
+  --frame-ring-b: #ff7fc8;
+  --frame-ring-c: #c84a96;
+  box-shadow:
+    0 0 0 1px rgba(255, 150, 215, 0.6),
+    0 0 10px rgba(255, 130, 200, 0.24),
+    0 0 20px rgba(255, 120, 190, 0.12);
+  animation: frameConfettiPulse 2.2s ease-in-out infinite;
+}
+
 /* Frame particle aura canvas (behind avatar content). */
 .avatar-frame-aura {
   position: absolute;
@@ -107,6 +152,12 @@
   filter: blur(1px) saturate(1);
   opacity: 1;
   mix-blend-mode: screen;
+}
+
+.avatar-frame-aura.avatar-frame-aura-shadow {
+  mix-blend-mode: normal;
+  filter: none;
+  opacity: 0.9;
 }
 
 /* Keep avatar content above frame overlays. */
@@ -150,6 +201,28 @@
   50% { opacity: 0.5; transform: scale(1.04); }
 }
 
+@keyframes frameElectricPulse {
+  0% {
+    box-shadow: 0 0 0 1px rgba(150, 220, 255, 0.55), 0 0 8px rgba(120, 200, 255, 0.2), 0 0 16px rgba(80, 140, 255, 0.1);
+  }
+  25% {
+    box-shadow: 0 0 0 1px rgba(235, 250, 255, 0.95), 0 0 16px rgba(170, 235, 255, 0.5), 0 0 30px rgba(120, 190, 255, 0.28);
+  }
+  100% {
+    box-shadow: 0 0 0 1px rgba(140, 210, 255, 0.45), 0 0 8px rgba(120, 200, 255, 0.18), 0 0 16px rgba(80, 140, 255, 0.1);
+  }
+}
+
+@keyframes frameShadowPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(110, 110, 125, 0.46), 0 0 6px rgba(20, 20, 28, 0.28), 0 0 12px rgba(0, 0, 0, 0.2); }
+  50% { box-shadow: 0 0 0 1px rgba(145, 145, 160, 0.58), 0 0 9px rgba(30, 30, 38, 0.36), 0 0 16px rgba(0, 0, 0, 0.28); }
+}
+
+@keyframes frameConfettiPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 150, 215, 0.55), 0 0 8px rgba(255, 130, 200, 0.2), 0 0 16px rgba(255, 120, 190, 0.1); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 190, 235, 0.75), 0 0 12px rgba(255, 150, 215, 0.32), 0 0 22px rgba(255, 140, 210, 0.16); }
+}
+
 /* ===== Streak effects (extra layer on top of existing sparks) ===== */
 .leader-row[data-streak].streak-effect-flame:not([data-streak='0'])::after {
   background: linear-gradient(180deg, rgba(255, 220, 150, 0), rgba(255, 140, 70, var(--streak-alpha)), rgba(255, 220, 150, 0));
@@ -178,6 +251,46 @@
 }
 .leader-row[data-streak].streak-effect-shadow:not([data-streak='0']) {
   box-shadow: inset 0 0 0 1px rgba(150, 110, 255, 0.08), 0 8px 24px rgba(30, 10, 50, 0.28);
+}
+
+/* Umbra (black shadow streak) */
+.leader-row[data-streak].streak-effect-umbra:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(120, 120, 130, 0), rgba(60, 60, 72, var(--streak-alpha)), rgba(20, 20, 26, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(50, 50, 60, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 2.2) rgba(0, 0, 0, calc(var(--streak-alpha) * 0.45));
+  animation: leaderStreakPulse 3s ease-in-out infinite;
+}
+.leader-row[data-streak].streak-effect-umbra:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.6) rgba(60, 60, 72, calc(var(--streak-alpha) * 0.8))) drop-shadow(0 0 8px rgba(0,0,0,0.35));
+}
+.leader-row[data-streak].streak-effect-umbra:not([data-streak='0']) {
+  box-shadow: inset 0 0 0 1px rgba(120, 120, 135, 0.08), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Candy */
+.leader-row[data-streak].streak-effect-candy:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(255, 210, 235, 0), rgba(255, 150, 210, var(--streak-alpha)), rgba(255, 240, 170, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(255, 150, 210, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 1.8) rgba(255, 220, 120, calc(var(--streak-alpha) * 0.25));
+}
+.leader-row[data-streak].streak-effect-candy:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.6) rgba(255, 150, 210, calc(var(--streak-alpha) * 0.7)));
+}
+
+/* Emerald */
+.leader-row[data-streak].streak-effect-emerald:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(190, 255, 220, 0), rgba(100, 220, 150, var(--streak-alpha)), rgba(170, 255, 220, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(100, 220, 150, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 1.8) rgba(60, 170, 110, calc(var(--streak-alpha) * 0.3));
+}
+.leader-row[data-streak].streak-effect-emerald:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.6) rgba(110, 225, 160, calc(var(--streak-alpha) * 0.72)));
+}
+
+/* Gold */
+.leader-row[data-streak].streak-effect-gold:not([data-streak='0'])::after {
+  background: linear-gradient(180deg, rgba(255, 245, 200, 0), rgba(240, 200, 100, var(--streak-alpha)), rgba(255, 235, 160, 0));
+  box-shadow: 0 0 var(--streak-glow) rgba(240, 200, 100, var(--streak-alpha)), 0 0 calc(var(--streak-glow) * 1.8) rgba(220, 160, 60, calc(var(--streak-alpha) * 0.3));
+}
+.leader-row[data-streak].streak-effect-gold:not([data-streak='0']) .leader-avatar {
+  filter: drop-shadow(0 0 calc(var(--streak-glow) * 0.6) rgba(245, 210, 110, calc(var(--streak-alpha) * 0.72)));
 }
 
 @keyframes streakLightningFlicker {

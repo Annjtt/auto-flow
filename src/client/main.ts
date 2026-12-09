@@ -61,15 +61,22 @@ import {
   type ShopItemDef,
 } from '../shared/shop';
 import {
+  addAsh,
+  addCrystals,
   buyItem,
+  currencyGlyph,
   ensureDefaultOwnership,
   equipItem,
   equippedMapId,
   getAsh,
+  getCrystals,
+  getCurrency,
   getTowerUpgrades,
   isEquipped,
   loadMeta,
   ownedLevel,
+  resetTowerUpgrades,
+  towerUpgradeRefund,
 } from './meta';
 
 // Временный переключатель наборного шрифта: ?font=onest|golos|inter|rubik|nunito|manrope
@@ -452,6 +459,7 @@ const menuLevelValue = byId('menuLevelValue');
 const menuPlayerName = byId('menuPlayerName');
 const menuXpFill = byId('menuXpFill');
 const menuAshValue = byId('menuAshValue');
+const menuCrystalsValue = document.getElementById('menuCrystalsValue');
 const playRankBadge = byId('playRankBadge');
 const mapCurrentName = byId('mapCurrentName');
 const menuMapName = byId('menuMapName');
@@ -793,7 +801,7 @@ function renderMapGrid(): void {
         <span class="map-art" aria-hidden="true">
           <span class="map-art-grid"></span>
           <span class="map-art-shade"></span>
-          ${locked ? `<span class="map-lock"><b>◈ ${shopItem?.price ?? 0}</b><small>В магазине</small></span>` : ''}
+          ${locked ? `<span class="map-lock"><b>${currencyGlyph(shopItem?.currency ?? 'crystals')} ${shopItem?.price ?? 0}</b><small>В магазине</small></span>` : ''}
         </span>
         <span class="map-copy"><b>${option.name}</b><small>${option.subtitle}</small></span>
         <span class="map-check" aria-hidden="true">${locked ? '🔒' : '✓'}</span>
@@ -952,6 +960,7 @@ function syncProgressUI(): void {
   menuLevelValue.textContent = String(level);
   menuProfileBtn.style.setProperty('--rank-tone', rank.tone);
   syncIdentityAvatars(rank);
+  syncMenuWallet();
   menuXpFill.style.width = `${inLevel}%`;
   menuXpFill.style.setProperty('--rank-tone', rank.tone);
   menuProfileBtn.title = `Ранг ${rank.id} · ${rank.name} — уровень ${level} (${inLevel}/${XP_PER_LEVEL} XP)`;
@@ -977,6 +986,39 @@ function grantMatchXp(placement: number, totalPlayers: number): number {
   net.setProfileLevel(levelForXp(playerXp()));
   syncProgressUI();
   return gained;
+}
+
+function matchCrystalsReward(placement: number, totalPlayers: number): number {
+  // Cosmetic currency: top half earns crystals.
+  if (isLastPlacement(placement, totalPlayers)) return 0;
+  const n = Math.max(2, totalPlayers);
+  if (placement <= 1) return Math.max(18, 10 + n * 2);
+  if (placement === 2) return n >= 4 ? 14 : 10;
+  if (placement === 3) return n >= 6 ? 10 : 6;
+  if (placement === 4 && n >= 8) return 6;
+  return n >= 6 ? 3 : 0;
+}
+
+function matchAshReward(placement: number, totalPlayers: number): number {
+  // Tower currency bonus for top places in normal matches. Smaller than a tower run.
+  if (isLastPlacement(placement, totalPlayers)) return 0;
+  const n = Math.max(2, totalPlayers);
+  if (placement <= 1) return n >= 6 ? 8 : 5;
+  if (placement === 2) return n >= 6 ? 5 : 3;
+  if (placement === 3) return n >= 6 ? 3 : 2;
+  if (placement === 4 && n >= 8) return 2;
+  return 0;
+}
+
+type MatchCurrencyReward = { crystals: number; ash: number };
+
+function awardMatchCurrencies(placement: number, totalPlayers: number): MatchCurrencyReward {
+  const crystals = matchCrystalsReward(placement, totalPlayers);
+  const ash = matchAshReward(placement, totalPlayers);
+  if (crystals > 0) addCrystals(crystals);
+  if (ash > 0) addAsh(ash);
+  if (crystals > 0 || ash > 0) syncMenuWallet();
+  return { crystals, ash };
 }
 
 function syncNameLabels(): void {
@@ -3027,13 +3069,19 @@ function startTowerRun(): void {
 
 type StoreMode = 'shop' | 'inventory';
 
-function syncMenuAsh(): void {
+function syncMenuWallet(): void {
   if (menuAshValue) menuAshValue.textContent = String(getAsh());
+  if (menuCrystalsValue) menuCrystalsValue.textContent = String(getCrystals());
 }
+function syncMenuAsh(): void { syncMenuWallet(); }
 
-function ashLabel(): string {
-  return `<span class="store-ash"><i aria-hidden="true">◈</i><b>${getAsh()}</b><small>пепел</small></span>`;
+function walletLabel(): string {
+  return `<div class="store-wallet" aria-label="Валюта">
+    <span class="store-ash"><i aria-hidden="true">◈</i><b>${getAsh()}</b><small>пепел</small></span>
+    <span class="store-ash crystal"><i aria-hidden="true">◆</i><b>${getCrystals()}</b><small>кристаллы</small></span>
+  </div>`;
 }
+function ashLabel(): string { return walletLabel(); }
 
 function storeTabButton(cat: (typeof SHOP_CATEGORIES)[number], active: ShopCategoryId, mode: StoreMode): string {
   return `<button class="store-tab ${active === cat.id ? 'active' : ''}" type="button" data-store-tab="${cat.id}" data-store-mode="${mode}">
@@ -3049,7 +3097,9 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
   const maxed = lvl >= item.maxLevel;
   const isUpgrade = item.category === 'tower' && !!item.upgrade;
   const price = isUpgrade ? towerUpgradePrice(item, lvl) : item.price;
-  const canAfford = getAsh() >= price;
+  const currency = item.currency;
+  const canAfford = getCurrency(currency) >= price;
+  const glyph = currencyGlyph(currency);
   const buyDisabled = item.comingSoon || maxed || (!canAfford && !owned);
   const statusClass = equipped ? 'is-equipped' : owned ? 'is-owned' : '';
   const tag = item.tag ? `<span class="store-tag">${escapeHtml(item.tag)}</span>` : '';
@@ -3074,8 +3124,8 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
     if (mode === 'shop') {
       action = maxed
         ? `<span class="store-state owned">Максимум</span>`
-        : `<button class="btn btn-primary store-buy" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
-            <span>Улучшить</span><b>${price} ◈</b>
+        : `<button class="btn btn-primary store-buy ${currency === 'crystals' ? 'is-crystal' : 'is-ash'}" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
+            <span>Улучшить</span><b>${price} ${glyph}</b>
           </button>`;
     } else {
       if (maxed) {
@@ -3095,8 +3145,8 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
       } else if (item.comingSoon) {
         action = `<span class="store-state soon">Скоро</span>`;
       } else {
-        action = `<button class="btn btn-primary store-buy" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
-            <span>Купить</span><b>${price} ◈</b>
+        action = `<button class="btn btn-primary store-buy ${currency === 'crystals' ? 'is-crystal' : 'is-ash'}" type="button" data-store-buy="${item.id}" ${!canAfford ? 'disabled' : ''}>
+            <span>Купить</span><b>${price} ${glyph}</b>
           </button>`;
       }
     } else {
@@ -3105,7 +3155,7 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
       else action = `<span class="store-state">Не куплено</span>`;
     }
     if (!owned && !item.comingSoon) {
-      priceLine = `<div class="store-price"><span>Цена</span><b>${price} ◈</b></div>`;
+      priceLine = `<div class="store-price ${currency === 'crystals' ? 'is-crystal' : 'is-ash'}"><span>Цена</span><b>${price} ${glyph}</b></div>`;
     }
   }
 
@@ -3152,6 +3202,7 @@ function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
   const cats = SHOP_CATEGORIES;
   const active = cats.some((c) => c.id === tab) ? tab : cats[0].id;
   const items = shopItemsByCategory(active);
+  const towerRefund = towerUpgradeRefund(state);
   const title = mode === 'shop' ? 'Магазин' : 'Инвентарь';
   const sub =
     mode === 'shop'
@@ -3197,7 +3248,19 @@ function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
                 <b>${escapeHtml(cats.find((c) => c.id === active)?.name ?? '')}</b>
                 <small>${escapeHtml(cats.find((c) => c.id === active)?.subtitle ?? '')}</small>
               </div>
-              <span class="store-count">${visibleItems.length} ${mode === 'inventory' ? 'в наличии' : 'товаров'}</span>
+              <div class="store-content-actions">
+                ${active === 'tower' ? `
+                  <button class="store-reset-btn" type="button" id="resetTowerUpgrades" ${towerRefund <= 0 ? 'disabled' : ''} title="Сбросить улучшения башни и вернуть весь потраченный пепел">
+                    <svg class="store-reset-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 2.64-6.36"/>
+                      <polyline points="3 4 3 8 7 8"/>
+                    </svg>
+                    <span class="store-reset-label">Сбросить</span>
+                    <span class="store-reset-refund ${towerRefund > 0 ? '' : 'is-zero'}">+${towerRefund} <i aria-hidden="true">◈</i></span>
+                  </button>
+                ` : ''}
+                <span class="store-count">${visibleItems.length} ${mode === 'inventory' ? 'в наличии' : 'товаров'}</span>
+              </div>
             </div>
             <div class="store-grid ${visibleItems.length === 0 ? 'is-empty' : ''} ${active === 'maps' ? 'is-maps' : ''}">
               ${visibleItems.length > 0 ? visibleItems.map((item) => storeItemCard(item, state, mode)).join('') : empty}
@@ -3245,11 +3308,45 @@ function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
             syncMapLabels();
           }
         }
+        syncMenuWallet();
         renderStoreModal(mode, active);
       } else {
         uiSound('error');
-        toast(res.reason ?? 'Не удалось купить', 'error');
+        toast(res.reason === 'no_currency' || res.reason === 'no_ash' ? 'Недостаточно валюты.' : res.reason === 'max_level' ? 'Уже максимум.' : (res.reason ?? 'Не удалось купить'), 'error');
       }
+      return;
+    }
+
+    const resetBtn = target.closest<HTMLElement>('#resetTowerUpgrades');
+    if (resetBtn) {
+      if (towerRefund <= 0) return;
+      uiSound('open');
+      modalRoot.innerHTML = `
+        <div class="modal-backdrop" id="resetTowerModal">
+          <div class="modal confirm-modal store-reset-confirm">
+            <div class="store-reset-confirm-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 2.64-6.36"/>
+                <polyline points="3 4 3 8 7 8"/>
+              </svg>
+            </div>
+            <h2>Сбросить улучшения башни?</h2>
+            <p class="modal-sub">Все улучшения башни будут обнулены. В казну вернётся <b class="store-reset-confirm-ash">${towerRefund} ◈</b> пепла — ровно столько, сколько было потрачено.</p>
+            <div class="modal-actions">
+              <button class="btn" id="cancelResetTower" type="button">Отмена</button>
+              <button class="btn btn-danger" id="confirmResetTower" type="button">Сбросить и вернуть</button>
+            </div>
+          </div>
+        </div>`;
+      byId('cancelResetTower').addEventListener('click', () => { uiSound('close'); renderStoreModal(mode, active); });
+      byId('confirmResetTower').addEventListener('click', () => {
+        const res = resetTowerUpgrades();
+        if (res.ok) { uiSound('sell'); syncMenuWallet(); toast(`Улучшения сброшены. Возвращено ${res.refunded} ◈`, 'success'); renderStoreModal(mode, active); }
+        else { uiSound('error'); toast('Нет улучшений для сброса.', 'error'); renderStoreModal(mode, active); }
+      });
+      byId('resetTowerModal').addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).id === 'resetTowerModal') { uiSound('close'); renderStoreModal(mode, active); }
+      });
       return;
     }
     const equipBtn = target.closest<HTMLElement>('[data-store-equip]');
@@ -3401,7 +3498,7 @@ function showTowerOver(summary: TowerRunSummary): void {
   const award = awardTowerRun(summary);
   net.setProfileLevel(levelForXp(playerXp()));
   syncProgressUI();
-  syncMenuAsh();
+  syncMenuWallet();
 
   const xpNow = playerXp();
   const level = levelForXp(xpNow);
@@ -3421,6 +3518,7 @@ function showTowerOver(summary: TowerRunSummary): void {
     summary.floorsCleared >= 10 ? { label: 'Десятый этаж', tone: 'silver', glyph: '✦' } : null,
     summary.reason === 'surrender' ? { label: 'Добровольный выход', tone: 'iron', glyph: '✕' } : null,
     award.capped ? { label: 'Дневной лимит опыта', tone: 'iron', glyph: '◷' } : null,
+    award.ashCapped ? { label: 'Дневной лимит пепла', tone: 'iron', glyph: '◈' } : null,
     award.alreadyClaimed ? { label: 'Награда уже получена', tone: 'iron', glyph: '✓' } : null,
   ].filter((badge): badge is { label: string; tone: string; glyph: string } => Boolean(badge));
 
@@ -3469,14 +3567,24 @@ function showTowerOver(summary: TowerRunSummary): void {
               <b>${
                 award.alreadyClaimed
                   ? 'Награда получена ранее'
-                  : `+${award.xp} XP${award.tokens > 0 ? ` · +${award.tokens} пепла` : ''}`
+                  : `+${award.xp} XP${award.tokens > 0 ? ` · +${award.tokens} ◈ пепла` : ''}`
               }</b>
               <small>${
                 award.alreadyClaimed
-                  ? `этот забег уже учтён · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
-                  : award.rawXp > award.xp
-                    ? `дневной лимит · ещё ${dailyLeft} XP полной ставки`
-                    : `уровень ${level}${leveledUp ? ` · был ${levelBefore}` : ''} · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
+                  ? `Этот забег уже учтён · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
+                  : (() => {
+                      const parts: string[] = [];
+                      if ((summary.tokensBase ?? 0) > 0) parts.push(`за забег +${summary.tokensBase}`);
+                      if ((summary.tokensRecord ?? 0) > 0) parts.push(`рекорд +${summary.tokensRecord}`);
+                      if ((summary.tokensBoss ?? 0) > 0) parts.push(`боссы +${summary.tokensBoss}`);
+                      const ashLine = parts.length > 0
+                        ? `Пепел: ${parts.join(' · ')}${award.ashCapped ? ` (дневной лимит, начислено +${award.tokens})` : ''}`
+                        : (award.tokens > 0 ? `Пепел начислен за забег +${award.tokens}` : 'Пепел не начислен');
+                      const xpLine = award.rawXp > award.xp
+                        ? `дневной лимит XP почти исчерпан (осталось ${dailyLeft})`
+                        : `ур. ${level}${leveledUp ? ` (был ${levelBefore})` : ''} · лимит XP ${TOWER_DAILY_XP_CAP}/день`;
+                      return `${ashLine} · ${xpLine}`;
+                    })()
               }</small>
             </div>
             <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>
@@ -3644,6 +3752,10 @@ function showGameOver(
     firstShow && played && !earlyLeave && !lastPlace
       ? grantMatchXp(placement, totalPlayers)
       : 0;
+  const currencyReward: MatchCurrencyReward =
+    firstShow && played && !earlyLeave
+      ? awardMatchCurrencies(placement, totalPlayers)
+      : { crystals: 0, ash: 0 };
   const xpNow = playerXp();
   const level = Math.floor(xpNow / XP_PER_LEVEL) + 1;
   const levelBefore = Math.floor(Math.max(0, xpNow - gained) / XP_PER_LEVEL) + 1;
@@ -3676,7 +3788,7 @@ function showGameOver(
   }
 
   if (firstShow) {
-    renderGameOverXp(gained, level, levelBefore, leveledUp, xpNow, noXpReason);
+    renderGameOverXp(gained, level, levelBefore, leveledUp, xpNow, noXpReason, currencyReward);
   }
   if (stats) {
     renderGameOverStats(stats, placement, totalPlayers, victory, reason);
@@ -3844,6 +3956,7 @@ function renderGameOverXp(
   leveledUp: boolean,
   xpNow: number,
   noXpReason: GameOverNoXpReason | null = null,
+  reward: MatchCurrencyReward = { crystals: 0, ash: 0 },
 ): void {
   const percent = Math.max(0, Math.min(100, xpNow % XP_PER_LEVEL));
   const rank = rankForLevel(level);
@@ -3868,6 +3981,12 @@ function renderGameOverXp(
   const note = noXpReason
     ? `Уровень ${level} · ${noXpNote[noXpReason]}`
     : `Уровень ${level}${leveledUp ? ` · был ${levelBefore}` : ''}${rankNote}`;
+  const rewardParts: string[] = [];
+  if (reward.crystals > 0) rewardParts.push(`<span class="go-reward-chip crystal"><i aria-hidden="true">◆</i><b>+${reward.crystals}</b><span>кристаллов</span></span>`);
+  if (reward.ash > 0) rewardParts.push(`<span class="go-reward-chip ash"><i aria-hidden="true">◈</i><b>+${reward.ash}</b><span>пепла</span></span>`);
+    const crystalsLine = rewardParts.length > 0
+    ? `<div class="go-crystals-reward"><div class="go-reward-chips">${rewardParts.join('')}</div><small>награда за топовое место</small></div>`
+    : (noXpReason ? '' : `<div class="go-crystals-reward is-muted"><span class="go-crystals-gem" aria-hidden="true">◆</span><span>Топовые места дают кристаллы и немного пепла</span></div>`);
   gameOverXp.style.setProperty('--rank-tone', rank.tone);
   gameOverXp.innerHTML = `
     <div class="go-xp-copy">
@@ -3875,7 +3994,8 @@ function renderGameOverXp(
       <b>${headline}</b>
       <small>${note}</small>
     </div>
-    <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>`;
+    <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>
+    ${crystalsLine}`;
 }
 
 function showTooltip(defId: string, star: number, x: number, y: number): void {

@@ -63,8 +63,14 @@ export interface TowerRunSummary {
   durationSeconds: number;
   /** Base profile XP calculated by the server. */
   xp: number;
-  /** Meta currency; only awarded when the run beats the personal record. */
+  /** Ash (tower currency) awarded for this run. */
   tokens: number;
+  /** Base ash for completing/progressing the run (awarded even without record). */
+  tokensBase?: number;
+  /** Extra ash for beating personal best. */
+  tokensRecord?: number;
+  /** Extra ash for boss milestones in this run. */
+  tokensBoss?: number;
   newBest: boolean;
   bestFloor: number;
   reason: 'defeat' | 'surrender';
@@ -276,19 +282,47 @@ export function towerXpReward(floorsCleared: number, bossesDefeated: number): nu
   return Math.max(0, 4 + Math.max(0, floorsCleared) * 3 + Math.max(0, bossesDefeated) * 8);
 }
 
+export interface TowerTokenReward {
+  total: number;
+  base: number;
+  recordBonus: number;
+  bossBonus: number;
+}
+
 /**
- * Meta currency is intentionally tied to improving the personal record. It is
- * the anti-farm rule: replaying the same floors pays XP and gold, but never
- * more tower tokens.
+ * Tower ash reward:
+ * - base: always paid for the run (so a normal run is worthwhile)
+ * - record bonus: extra for floors above personal best
+ * - boss bonus: small bonus for boss milestones reached in this run
+ *
+ * This keeps "new record" rewarding while making regular runs meaningful.
  */
+export function towerTokenRewardBreakdown(
+  floorsCleared: number,
+  bestFloor: number,
+  bossesDefeated: number,
+): TowerTokenReward {
+  const floors = Math.max(0, Math.floor(floorsCleared));
+  const best = Math.max(0, Math.floor(bestFloor));
+  const bosses = Math.max(0, Math.floor(bossesDefeated));
+
+  // Base ash for participation/progress in this run.
+  // Curve: small start, steady growth, but much lower than "record push" value.
+  const base = floors > 0 ? Math.floor(4 + floors * 1.6 + Math.min(floors, 20) * 0.35) : 0;
+
+  // Extra for pushing record (main tower progression reward).
+  const delta = Math.max(0, floors - best);
+  const recordBonus = delta * 6;
+
+  // Small boss milestone bonus (once per boss reached in this run, capped softly by count).
+  const bossBonus = bosses * 2;
+
+  const total = Math.max(0, base + recordBonus + bossBonus);
+  return { total, base, recordBonus, bossBonus };
+}
+
 export function towerTokenReward(floorsCleared: number, bestFloor: number, bossesDefeated: number): number {
-  const delta = Math.max(0, floorsCleared - bestFloor);
-  if (delta <= 0) return 0;
-  // Only bosses above the previous record count, otherwise improving one floor
-  // past a boss would pay for that boss again on every run.
-  const bossMilestonesBefore = Math.floor(Math.max(0, bestFloor) / TOWER_BOSS_EVERY);
-  const newBosses = Math.max(0, Math.max(0, bossesDefeated) - bossMilestonesBefore);
-  return delta * 8 + newBosses * 3;
+  return towerTokenRewardBreakdown(floorsCleared, bestFloor, bossesDefeated).total;
 }
 
 /** Short title shown in the tower HUD. */

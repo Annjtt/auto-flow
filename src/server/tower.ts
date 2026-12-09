@@ -17,7 +17,7 @@ import {
   towerRelicById,
   towerRelicGoldPerFloor,
   towerRelicXpPerFloor,
-  towerTokenReward,
+  towerTokenRewardBreakdown,
   towerXpReward,
   type TowerRelicDef,
   type TowerRunSummary,
@@ -489,7 +489,7 @@ export class TowerGame {
     this.phase = 'finished';
     this.timeLeft = 0;
     this.player.alive = false;
-    const tokens = towerTokenReward(this.floorsCleared, this.bestFloor, this.bossesDefeated);
+    const tokenReward = towerTokenRewardBreakdown(this.floorsCleared, this.bestFloor, this.bossesDefeated);
     const summary: TowerRunSummary = {
       runId: this.code,
       floor: this.floor,
@@ -498,7 +498,10 @@ export class TowerGame {
       heartsLeft: this.hearts,
       durationSeconds: Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)),
       xp: towerXpReward(this.floorsCleared, this.bossesDefeated),
-      tokens,
+      tokens: tokenReward.total,
+      tokensBase: tokenReward.base,
+      tokensRecord: tokenReward.recordBonus,
+      tokensBoss: tokenReward.bossBonus,
       newBest: this.floorsCleared > this.bestFloor,
       bestFloor: this.bestFloor,
       reason,

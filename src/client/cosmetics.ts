@@ -1,10 +1,10 @@
 import { equippedFrameId, equippedStreakId } from './meta';
 
-export type FrameId = 'ember' | 'gold' | 'void' | 'jade';
-export type StreakEffectId = 'flame' | 'lightning' | 'shadow';
+export type FrameId = 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti';
+export type StreakEffectId = 'flame' | 'lightning' | 'shadow' | 'umbra' | 'candy' | 'emerald' | 'gold';
 
-export const FRAME_IDS: readonly FrameId[] = ['ember', 'gold', 'void', 'jade'];
-export const STREAK_EFFECT_IDS: readonly StreakEffectId[] = ['flame', 'lightning', 'shadow'];
+export const FRAME_IDS: readonly FrameId[] = ['ember', 'gold', 'void', 'jade', 'electric', 'shadow', 'confetti'];
+export const STREAK_EFFECT_IDS: readonly StreakEffectId[] = ['flame', 'lightning', 'shadow', 'umbra', 'candy', 'emerald', 'gold'];
 
 const FRAME_SET = new Set<string>(FRAME_IDS);
 const STREAK_SET = new Set<string>(STREAK_EFFECT_IDS);
@@ -33,7 +33,7 @@ export interface FrameAuraConfig {
   id: FrameId;
   colors: readonly Rgb[];
   /** Particle shape style. */
-  shape: 'ember' | 'gold' | 'void' | 'jade';
+  shape: 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti';
 }
 
 export const FRAME_AURAS: Record<FrameId, FrameAuraConfig> = {
@@ -77,6 +77,38 @@ export const FRAME_AURAS: Record<FrameId, FrameAuraConfig> = {
     ],
     shape: 'jade',
   },
+  electric: {
+    id: 'electric',
+    colors: [
+      [225, 245, 255],
+      [140, 205, 255],
+      [90, 150, 255],
+      [190, 230, 255],
+    ],
+    shape: 'electric',
+  },
+  shadow: {
+    id: 'shadow',
+    colors: [
+      [40, 40, 48],
+      [80, 80, 92],
+      [20, 20, 26],
+      [110, 110, 125],
+    ],
+    shape: 'shadow',
+  },
+  confetti: {
+    id: 'confetti',
+    colors: [
+      [255, 120, 200],
+      [255, 220, 90],
+      [120, 220, 255],
+      [140, 255, 170],
+      [255, 160, 120],
+      [190, 140, 255],
+    ],
+    shape: 'confetti',
+  },
 };
 
 interface AuraParticle {
@@ -94,13 +126,38 @@ interface AuraParticle {
   shape: FrameAuraConfig['shape'];
 }
 
+interface AuraBolt {
+  age: number;
+  ttl: number;
+  alpha: number;
+  width: number;
+  lines: Array<Array<[number, number]>>;
+}
+
+interface AuraDrip {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  ttl: number;
+  width: number;
+  length: number;
+  alpha: number;
+  wobble: number;
+}
+
 class FrameAura {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D | null;
   private particles: AuraParticle[] = [];
+  private bolts: AuraBolt[] = [];
+  private drips: AuraDrip[] = [];
   private raf = 0;
   private last = 0;
   private spawnAcc = 0;
+  private boltAcc = 0;
+  private dripAcc = 0;
   private readonly config: FrameAuraConfig;
   private readonly reduced: boolean;
   private size = 0;
@@ -109,7 +166,7 @@ class FrameAura {
   constructor(target: HTMLElement, frameId: FrameId) {
     this.config = FRAME_AURAS[frameId];
     this.canvas = document.createElement('canvas');
-    this.canvas.className = 'avatar-frame-aura';
+    this.canvas.className = `avatar-frame-aura avatar-frame-aura-${frameId}`;
     this.canvas.setAttribute('aria-hidden', 'true');
     this.ctx = this.canvas.getContext('2d');
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -129,8 +186,12 @@ class FrameAura {
   destroy(): void {
     if (this.raf) window.cancelAnimationFrame(this.raf);
     this.raf = 0;
+    const host = this.canvas.parentElement as HTMLElement | null;
+    host?.classList.remove('frame-electric-flash');
     this.canvas.remove();
     this.particles = [];
+    this.bolts = [];
+    this.drips = [];
   }
 
   get frameId(): FrameId {
@@ -141,7 +202,7 @@ class FrameAura {
     const rect = target.getBoundingClientRect();
     const base = Math.max(24, Math.min(rect.width || 40, rect.height || 40));
     // canvas is bigger than avatar so particles can drift around edges
-    const size = Math.round(base * 2.4);
+    const size = Math.round(base * 2.6);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (size === this.size && dpr === this.dpr) return;
     this.size = size;
@@ -174,43 +235,152 @@ class FrameAura {
   };
 
   private spawn(dt: number): void {
-    this.spawnAcc += dt * 10; // ~10 particles/sec per avatar
+    const rate = this.config.shape === 'shadow' ? 18 : this.config.shape === 'confetti' ? 14 : this.config.shape === 'electric' ? 12 : 10;
+    this.spawnAcc += dt * rate;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
       this.emitOne();
     }
+
+    if (this.config.shape === 'electric') {
+      // Randomized cadence so bolts feel less rhythmic/predictable.
+      this.boltAcc += dt * (0.35 + Math.random() * 0.45);
+      while (this.boltAcc >= 1) {
+        this.boltAcc -= 1;
+        if (Math.random() < 0.45) this.emitBolt();
+      }
+    }
+
+    if (this.config.shape === 'shadow') {
+      this.dripAcc += dt * 10;
+      while (this.dripAcc >= 1) {
+        this.dripAcc -= 1;
+        this.emitDrip();
+      }
+    }
   }
 
   private emitOne(): void {
-    if (this.particles.length > 28) return;
+    const max = this.config.shape === 'shadow' ? 46 : this.config.shape === 'confetti' ? 40 : this.config.shape === 'electric' ? 34 : 28;
+    if (this.particles.length > max) return;
     const center = this.size / 2;
     const angle = Math.random() * Math.PI * 2;
     // Spawn near center (under avatar), then drift outward.
     const spawnRadius = this.size * (0.04 + Math.random() * 0.12);
-    const speed = this.size * (0.08 + Math.random() * 0.14);
-    const ttl = 1.4 + Math.random() * 1.4;
-    const size = this.size * (0.018 + Math.random() * 0.04);
-    const color = this.config.colors[Math.floor(Math.random() * this.config.colors.length)] ?? this.config.colors[0];
+    const speedMul = this.config.shape === 'shadow' ? 0.07 : this.config.shape === 'confetti' ? 0.11 : 0.09;
+    const speed = this.size * (speedMul + Math.random() * speedMul);
+    const ttl = (this.config.shape === 'shadow' ? 1.8 : 1.3) + Math.random() * 1.4;
+    const size = this.size * ((this.config.shape === 'confetti' ? 0.02 : this.config.shape === 'shadow' ? 0.022 : 0.018) + Math.random() * (this.config.shape === 'shadow' ? 0.05 : 0.04));
+    const palette = this.config.colors;
+    const color = palette[Math.floor(Math.random() * palette.length)] ?? palette[0];
+    const vx = Math.cos(angle) * speed + (Math.random() - 0.5) * speed * 0.25;
+    const vy = Math.sin(angle) * speed + (Math.random() - 0.5) * speed * 0.25;
     this.particles.push({
       x: center + Math.cos(angle) * spawnRadius,
       y: center + Math.sin(angle) * spawnRadius,
-      vx: Math.cos(angle) * speed + (Math.random() - 0.5) * speed * 0.25,
-      vy: Math.sin(angle) * speed + (Math.random() - 0.5) * speed * 0.25,
+      vx,
+      vy: this.config.shape === 'shadow' ? vy - speed * 0.15 : vy,
       age: 0,
       ttl,
       size,
       rot: Math.random() * Math.PI * 2,
-      vr: (Math.random() - 0.5) * 2.2,
+      vr: (Math.random() - 0.5) * (this.config.shape === 'confetti' ? 4 : 2.2),
       color,
-      alpha: 0.18 + Math.random() * 0.18,
+      alpha: (this.config.shape === 'shadow' ? 0.2 : 0.18) + Math.random() * 0.18,
       shape: this.config.shape,
+    });
+  }
+
+  private emitBolt(): void {
+    if (this.bolts.length > 6) return;
+    const center = this.size / 2;
+    const angle = Math.random() * Math.PI * 2;
+    const inner = this.size * 0.08;
+    const outer = this.size * (0.28 + Math.random() * 0.18);
+    const segments = 5 + Math.floor(Math.random() * 4);
+    const main: Array<[number, number]> = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const r = inner + (outer - inner) * t;
+      const jitter = (1 - t) * 0.12 + 0.03;
+      const a = angle + (Math.random() - 0.5) * jitter * Math.PI;
+      main.push([center + Math.cos(a) * r, center + Math.sin(a) * r]);
+    }
+    const lines: Array<Array<[number, number]>> = [main];
+    const branchCount = 1 + Math.floor(Math.random() * 2);
+    for (let b = 0; b < branchCount; b++) {
+      const idx = 2 + Math.floor(Math.random() * Math.max(1, main.length - 3));
+      const [bx, by] = main[idx];
+      const branch: Array<[number, number]> = [[bx, by]];
+      const bSeg = 2 + Math.floor(Math.random() * 3);
+      const side = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.45);
+      for (let i = 1; i <= bSeg; i++) {
+        const t = i / bSeg;
+        const a = angle + side * t * 0.7 + (Math.random() - 0.5) * 0.15;
+        const r = inner + (outer - inner) * (idx / segments + t * 0.28);
+        branch.push([center + Math.cos(a) * r, center + Math.sin(a) * r]);
+      }
+      lines.push(branch);
+    }
+    this.bolts.push({
+      age: 0,
+      ttl: 0.12 + Math.random() * 0.12,
+      alpha: 0.55 + Math.random() * 0.25,
+      width: 0.8 + Math.random() * 0.7,
+      lines,
+    });
+
+    const host = this.canvas.parentElement as HTMLElement | null;
+    if (host) {
+      host.classList.remove('frame-electric-flash');
+      // Restart animation so glow pulse syncs with this lightning discharge.
+      void host.offsetWidth;
+      host.classList.add('frame-electric-flash');
+    }
+  }
+
+  private emitDrip(): void {
+    if (this.drips.length > 46) return;
+    const center = this.size / 2;
+    const radius = this.size * 0.26; // near avatar edge
+    // Bias toward sides and bottom where dripping is visible.
+    const side = Math.random();
+    let angle = 0;
+    let vx = 0;
+    if (side < 0.45) {
+      // bottom arc
+      angle = Math.PI * (0.15 + Math.random() * 0.7);
+      vx = (Math.random() - 0.5) * this.size * 0.008;
+    } else if (side < 0.72) {
+      // left edge -> drips down-left
+      angle = Math.PI * (0.55 + Math.random() * 0.35);
+      vx = -this.size * (0.002 + Math.random() * 0.006);
+    } else {
+      // right edge -> drips down-right
+      angle = Math.PI * (0.1 + Math.random() * 0.35);
+      vx = this.size * (0.002 + Math.random() * 0.006);
+    }
+    const jitter = (Math.random() - 0.5) * this.size * 0.025;
+    const x = center + Math.cos(angle) * (radius + jitter);
+    const y = center + Math.sin(angle) * (radius + jitter * 0.3);
+    this.drips.push({
+      x,
+      y,
+      vx,
+      vy: this.size * (0.006 + Math.random() * 0.016),
+      age: 0,
+      ttl: 1.4 + Math.random() * 1.8,
+      width: this.size * (0.012 + Math.random() * 0.02),
+      length: this.size * (0.04 + Math.random() * 0.09),
+      alpha: 0.26 + Math.random() * 0.22,
+      wobble: Math.random() * Math.PI * 2,
     });
   }
 
   private step(dt: number): void {
     const alive: AuraParticle[] = [];
     const center = this.size / 2;
-    const maxR = this.size * 0.52;
+    const maxR = this.size * 0.54;
     for (const p of this.particles) {
       p.age += dt;
       if (p.age >= p.ttl) continue;
@@ -218,6 +388,10 @@ class FrameAura {
       p.y += p.vy * dt;
       p.vx *= 1 - 0.35 * dt;
       p.vy *= 1 - 0.35 * dt;
+      if (p.shape === 'shadow') {
+        p.vy += this.size * 0.01 * dt; // slight downward ooze
+        p.vx += Math.sin(p.age * 2.4) * this.size * 0.01 * dt;
+      }
       p.rot += p.vr * dt;
       const dx = p.x - center;
       const dy = p.y - center;
@@ -225,12 +399,119 @@ class FrameAura {
       alive.push(p);
     }
     this.particles = alive;
+
+    this.bolts = this.bolts.filter((b) => {
+      b.age += dt;
+      return b.age < b.ttl;
+    });
+
+    this.drips = this.drips.filter((d) => {
+      d.age += dt;
+      d.y += d.vy * dt;
+      d.x += d.vx * dt + Math.sin(d.age * 3.5 + d.wobble) * this.size * 0.004;
+      d.vy *= 1 + 0.03 * dt;
+      d.vx *= 0.98;
+      return d.age < d.ttl && d.y < this.size * 0.95;
+    });
   }
 
   private draw(): void {
     const ctx = this.ctx;
     if (!ctx) return;
     ctx.clearRect(0, 0, this.size, this.size);
+
+    // Shadow edge ooze base
+    if (this.config.shape === 'shadow') {
+      const c = this.size / 2;
+      const r = this.size * 0.255;
+      const ring = ctx.createRadialGradient(c, c, r * 0.82, c, c, r * 1.18);
+      ring.addColorStop(0, 'rgba(0,0,0,0)');
+      ring.addColorStop(0.55, 'rgba(18,18,24,0.10)');
+      ring.addColorStop(0.78, 'rgba(30,30,38,0.08)');
+      ring.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = ring;
+      ctx.fillRect(0, 0, this.size, this.size);
+    }
+
+    // Shadow drips (flowing black substance along edges)
+    if (this.config.shape === 'shadow') {
+      for (const d of this.drips) {
+        const t = d.age / d.ttl;
+        const a = d.alpha * (1 - Math.pow(t, 1.4)) * Math.min(1, t / 0.12);
+        if (a <= 0.01) continue;
+        const wobbleX = Math.sin(d.age * 3.2 + d.wobble) * d.width * 0.9;
+        const tailX = d.x + wobbleX;
+        const tailY = d.y + d.length;
+
+        // dark ooze trail
+        const grad = ctx.createLinearGradient(d.x, d.y - d.width * 0.5, tailX, tailY);
+        grad.addColorStop(0, `rgba(70, 70, 82, ${a * 0.75})`);
+        grad.addColorStop(0.25, `rgba(25, 25, 32, ${a})`);
+        grad.addColorStop(0.75, `rgba(8, 8, 12, ${a * 0.85})`);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = d.width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y - d.width * 0.4);
+        ctx.quadraticCurveTo(d.x + wobbleX * 0.5, d.y + d.length * 0.45, tailX, tailY);
+        ctx.stroke();
+
+        // droplet head
+        const headR = d.width * (0.75 + (1 - t) * 0.35);
+        const headGrad = ctx.createRadialGradient(d.x - headR * 0.2, d.y - headR * 0.2, headR * 0.1, d.x, d.y, headR * 1.6);
+        headGrad.addColorStop(0, `rgba(90, 90, 105, ${a * 0.7})`);
+        headGrad.addColorStop(0.45, `rgba(20, 20, 28, ${a * 0.95})`);
+        headGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, headR * 1.1, headR * 1.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Electric bolts from center outward
+    if (this.config.shape === 'electric') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const bolt of this.bolts) {
+        const t = bolt.age / bolt.ttl;
+        const flicker = 0.6 + 0.4 * Math.sin(t * 40 + bolt.alpha * 10);
+        const a = bolt.alpha * (1 - t) * flicker;
+        if (a <= 0.02) continue;
+        for (let li = 0; li < bolt.lines.length; li++) {
+          const pts = bolt.lines[li];
+          if (pts.length < 2) continue;
+          const isBranch = li > 0;
+          const w = bolt.width * (isBranch ? 0.6 : 1);
+          const trace = () => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          };
+          ctx.globalAlpha = a * (isBranch ? 0.12 : 0.18);
+          ctx.strokeStyle = 'rgba(120, 200, 255, 0.95)';
+          ctx.lineWidth = w * 6;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          trace(); ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.25 : 0.4);
+          ctx.strokeStyle = 'rgba(150, 220, 255, 0.95)';
+          ctx.lineWidth = w * 2.8;
+          trace(); ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.7 : 0.95);
+          ctx.strokeStyle = 'rgba(230, 248, 255, 1)';
+          ctx.lineWidth = w * 1.1;
+          trace(); ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.6 : 0.9);
+          ctx.strokeStyle = 'rgba(255,255,255,1)';
+          ctx.lineWidth = Math.max(0.5, w * 0.45);
+          trace(); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
     for (const p of this.particles) {
       const t = p.age / p.ttl;
       const fadeIn = Math.min(1, t / 0.18);
@@ -301,7 +582,7 @@ function drawShape(
 
   // Soft smoky halo so particles read like bubbles/smoke around the edges.
   const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.6);
-  halo.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.28)`);
+  halo.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${shape === 'shadow' ? 0.16 : 0.28})`);
   halo.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
   ctx.fillStyle = halo;
   ctx.beginPath();
@@ -314,7 +595,6 @@ function drawShape(
 
   switch (shape) {
     case 'ember': {
-      // Diamond / ember flake
       ctx.beginPath();
       ctx.moveTo(0, -size);
       ctx.lineTo(size * 0.7, 0);
@@ -325,7 +605,6 @@ function drawShape(
       break;
     }
     case 'gold': {
-      // Confetti: rounded rectangle
       const s = size * 0.85;
       const rad = s * 0.28;
       roundRectPath(ctx, -s, -s * 0.6, s * 2, s * 1.2, rad);
@@ -333,7 +612,6 @@ function drawShape(
       break;
     }
     case 'void': {
-      // Hex shard
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const a = (Math.PI / 3) * i - Math.PI / 2;
@@ -348,10 +626,52 @@ function drawShape(
       break;
     }
     case 'jade': {
-      // Soft leaf / ellipse
       ctx.beginPath();
       ctx.ellipse(0, 0, size * 0.95, size * 0.55, 0, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+    case 'electric': {
+      // small electric shard
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.2, -size);
+      ctx.lineTo(size * 0.7, -size * 0.1);
+      ctx.lineTo(size * 0.1, size * 0.1);
+      ctx.lineTo(size * 0.45, size);
+      ctx.lineTo(-size * 0.7, size * 0.1);
+      ctx.lineTo(-size * 0.1, -size * 0.1);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'shadow': {
+      // dark smoky blob
+      const smoke = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.4);
+      smoke.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.72)`);
+      smoke.addColorStop(1, `rgba(0, 0, 0, 0)`);
+      ctx.fillStyle = smoke;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${Math.max(0, r - 10)}, ${Math.max(0, g - 10)}, ${Math.max(0, b - 10)}, 0.55)`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * 0.7, size * 0.95, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'confetti': {
+      // colorful confetti piece (rect/circle mix by size)
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      if (size % 0.02 > 0.01) {
+        const s = size * 0.85;
+        roundRectPath(ctx, -s, -s * 0.6, s * 2, s * 1.2, s * 0.25);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
   }
@@ -429,7 +749,7 @@ export interface StreakEffectPalette {
   /** Extra CSS class on the row for optional styling. */
   rowClass: string;
   /** Shape used for extra confetti particles. */
-  confettiShape: 'ember' | 'lightning' | 'shadow';
+  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
 }
 
 export const STREAK_EFFECTS: Record<StreakEffectId, StreakEffectPalette> = {
@@ -460,14 +780,62 @@ export const STREAK_EFFECTS: Record<StreakEffectId, StreakEffectPalette> = {
   shadow: {
     id: 'shadow',
     colors: [
-      [214, 196, 255],
-      [168, 132, 255],
-      [110, 78, 170],
-      [232, 220, 255],
+      [230, 214, 255],
+      [180, 140, 255],
+      [120, 80, 210],
+      [210, 185, 255],
     ],
     glowRgb: '165, 120, 255',
     rowClass: 'streak-effect-shadow',
     confettiShape: 'shadow',
+  },
+  umbra: {
+    id: 'umbra',
+    colors: [
+      [170, 170, 182],
+      [90, 90, 102],
+      [35, 35, 42],
+      [130, 130, 145],
+    ],
+    glowRgb: '90, 90, 105',
+    rowClass: 'streak-effect-umbra',
+    confettiShape: 'umbra',
+  },
+  candy: {
+    id: 'candy',
+    colors: [
+      [255, 150, 210],
+      [255, 225, 120],
+      [130, 225, 255],
+      [170, 255, 170],
+    ],
+    glowRgb: '255, 150, 210',
+    rowClass: 'streak-effect-candy',
+    confettiShape: 'candy',
+  },
+  emerald: {
+    id: 'emerald',
+    colors: [
+      [210, 255, 230],
+      [120, 235, 170],
+      [60, 180, 120],
+      [170, 255, 210],
+    ],
+    glowRgb: '110, 225, 160',
+    rowClass: 'streak-effect-emerald',
+    confettiShape: 'emerald',
+  },
+  gold: {
+    id: 'gold',
+    colors: [
+      [255, 246, 200],
+      [245, 210, 110],
+      [220, 165, 60],
+      [255, 232, 150],
+    ],
+    glowRgb: '240, 200, 100',
+    rowClass: 'streak-effect-gold',
+    confettiShape: 'gold',
   },
 };
 

@@ -9,10 +9,24 @@ import {
 import { loadTowerMeta, saveTowerMeta } from './tower';
 
 export const META_KEY = 'afterchess.meta';
+export const CRYSTALS_KEY = 'afterchess.crystals';
 
 export interface MetaState {
   owned: Record<string, number>; // itemId -> level/count (1 for non-upgrades)
   equipped: Partial<Record<ShopCategoryId, string>>;
+}
+
+function loadCrystals(): number {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CRYSTALS_KEY) ?? '0');
+    return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveCrystals(value: number): void {
+  localStorage.setItem(CRYSTALS_KEY, JSON.stringify(Math.max(0, Math.floor(value))));
 }
 
 function defaults(): MetaState {
@@ -71,6 +85,8 @@ export function saveMeta(state: MetaState): void {
   localStorage.setItem(META_KEY, JSON.stringify(state));
 }
 
+// --- Ash (tower currency) ---
+
 export function getAsh(): number {
   return loadTowerMeta().tokens;
 }
@@ -92,6 +108,44 @@ export function addAsh(amount: number): void {
   saveTowerMeta(tower);
 }
 
+// --- Crystals (cosmetics / maps currency) ---
+
+export function getCrystals(): number {
+  return loadCrystals();
+}
+
+export function spendCrystals(amount: number): boolean {
+  const cost = Math.max(0, Math.floor(amount));
+  const have = loadCrystals();
+  if (have < cost) return false;
+  saveCrystals(have - cost);
+  return true;
+}
+
+export function addCrystals(amount: number): number {
+  const gain = Math.max(0, Math.floor(amount));
+  if (gain <= 0) return loadCrystals();
+  const next = loadCrystals() + gain;
+  saveCrystals(next);
+  return next;
+}
+
+export function getCurrency(currency: 'ash' | 'crystals'): number {
+  return currency === 'crystals' ? getCrystals() : getAsh();
+}
+
+function spendCurrency(currency: 'ash' | 'crystals', amount: number): boolean {
+  return currency === 'crystals' ? spendCrystals(amount) : spendAsh(amount);
+}
+
+export function currencyName(currency: 'ash' | 'crystals'): string {
+  return currency === 'crystals' ? 'кристаллов' : 'пепла';
+}
+
+export function currencyGlyph(currency: 'ash' | 'crystals'): string {
+  return currency === 'crystals' ? '◆' : '◈';
+}
+
 export function ownedLevel(state: MetaState, itemId: string): number {
   return Math.max(0, Math.floor(state.owned[itemId] ?? 0));
 }
@@ -111,7 +165,9 @@ export function canBuy(state: MetaState, item: ShopItemDef): { ok: boolean; reas
   const lvl = ownedLevel(state, item.id);
   if (lvl >= item.maxLevel) return { ok: false, reason: 'Максимум', price: 0 };
   const price = item.category === 'tower' ? towerUpgradePrice(item, lvl) : item.price;
-  if (getAsh() < price) return { ok: false, reason: 'Не хватает пепла', price };
+  if (getCurrency(item.currency) < price) {
+    return { ok: false, reason: `Не хватает ${currencyName(item.currency)}`, price };
+  }
   return { ok: true, price };
 }
 
@@ -121,7 +177,9 @@ export function buyItem(itemId: string): { ok: boolean; reason?: string; state: 
   if (!item) return { ok: false, reason: 'Предмет не найден', state };
   const check = canBuy(state, item);
   if (!check.ok) return { ok: false, reason: check.reason, state };
-  if (!spendAsh(check.price)) return { ok: false, reason: 'Не хватает пепла', state };
+  if (!spendCurrency(item.currency, check.price)) {
+    return { ok: false, reason: `Не хватает ${currencyName(item.currency)}`, state };
+  }
   const lvl = ownedLevel(state, item.id);
   state.owned[item.id] = Math.min(item.maxLevel, lvl + 1);
   // Auto-equip first purchase for equippable categories
@@ -151,6 +209,30 @@ export function getTowerUpgrades(): Record<string, number> {
     if (lvl > 0) out[item.id] = lvl;
   }
   return out;
+}
+
+export function towerUpgradeRefund(state: MetaState = loadMeta()): number {
+  let total = 0;
+  for (const item of shopItemsByCategory('tower')) {
+    const lvl = ownedLevel(state, item.id);
+    for (let i = 0; i < lvl; i++) total += towerUpgradePrice(item, i);
+  }
+  return Math.max(0, Math.floor(total));
+}
+
+export function resetTowerUpgrades(): { ok: boolean; refunded: number; state: MetaState } {
+  const state = loadMeta();
+  const refunded = towerUpgradeRefund(state);
+  if (refunded <= 0) return { ok: false, refunded: 0, state };
+
+  for (const item of shopItemsByCategory('tower')) {
+    if (state.owned[item.id]) delete state.owned[item.id];
+  }
+
+  // Refund is calculated from the same price formula used for purchases.
+  addAsh(refunded);
+  saveMeta(state);
+  return { ok: true, refunded, state: loadMeta() };
 }
 
 export function getEquipped(category: ShopCategoryId): ShopItemDef | null {

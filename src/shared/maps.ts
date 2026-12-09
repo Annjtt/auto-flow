@@ -562,7 +562,7 @@ export interface MapDoc {
   groups: MapObjectGroup[];
   /** Visible in the in-game shop when true. */
   published?: boolean;
-  /** Shop price in ash. 0 is allowed (free). */
+  /** Shop price in crystals (cosmetic currency). 0 is allowed (free). */
   price?: number;
   updatedAt?: string;
 }

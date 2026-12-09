@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Win-streak sparks for the leaderboard.
  *
  * A single canvas is overlaid on the players panel. Every row that has a
@@ -23,7 +23,13 @@ const MAX_SPARKS = 160;
 const TARGET_REFRESH_MS = 140;
 const SPRITE_SIZE = 48;
 /** Horizontal distance over which a spark fades before the row's right edge. */
-const EDGE_FADE = 18;
+const EDGE_FADE = 26;
+
+function flightScale(streak: number): number {
+  // 1..8 -> ~0.55 .. 1.8 (longer travel for higher streaks)
+  const t = Math.max(1, Math.min(8, streak));
+  return 0.45 + (t - 1) * (1.35 / 7);
+}
 
 type Rgb = readonly [number, number, number];
 
@@ -35,14 +41,14 @@ const DEFAULT_PALETTE: readonly [Rgb, Rgb, Rgb, Rgb] = [
 ];
 
 interface SparkTier {
-  rate: number;        // Частота появления частиц (плотность)
-  speedMin: number;    // Минимальная скорость
-  speedMax: number;    // Максимальная скорость
-  sizeMin: number;     // Минимальный размер
-  sizeMax: number;     // Максимальный размер
-  goldChance: number;  // Шанс появления золотого/оранжевого цвета (0.0 - 1.0)
-  burstCount: number;  // Количество частиц при мгновенном увеличении серии
-  bright: number;      // Базовая яркость (непрозрачность)
+  rate: number;        // Р§Р°СЃС‚РѕС‚Р° РїРѕСЏРІР»РµРЅРёСЏ С‡Р°СЃС‚РёС† (РїР»РѕС‚РЅРѕСЃС‚СЊ)
+  speedMin: number;    // РњРёРЅРёРјР°Р»СЊРЅР°СЏ СЃРєРѕСЂРѕСЃС‚СЊ
+  speedMax: number;    // РњР°РєСЃРёРјР°Р»СЊРЅР°СЏ СЃРєРѕСЂРѕСЃС‚СЊ
+  sizeMin: number;     // РњРёРЅРёРјР°Р»СЊРЅС‹Р№ СЂР°Р·РјРµСЂ
+  sizeMax: number;     // РњР°РєСЃРёРјР°Р»СЊРЅС‹Р№ СЂР°Р·РјРµСЂ
+  goldChance: number;  // РЁР°РЅСЃ РїРѕСЏРІР»РµРЅРёСЏ Р·РѕР»РѕС‚РѕРіРѕ/РѕСЂР°РЅР¶РµРІРѕРіРѕ С†РІРµС‚Р° (0.0 - 1.0)
+  burstCount: number;  // РљРѕР»РёС‡РµСЃС‚РІРѕ С‡Р°СЃС‚РёС† РїСЂРё РјРіРЅРѕРІРµРЅРЅРѕРј СѓРІРµР»РёС‡РµРЅРёРё СЃРµСЂРёРё
+  bright: number;      // Р‘Р°Р·РѕРІР°СЏ СЏСЂРєРѕСЃС‚СЊ (РЅРµРїСЂРѕР·СЂР°С‡РЅРѕСЃС‚СЊ)
 }
 
 const STREAK_TIERS: Record<number, SparkTier> = {
@@ -73,7 +79,7 @@ interface SparkTarget extends SparkBox {
   effectId: StreakEffectId | 'default';
   palette: readonly [Rgb, Rgb, Rgb, Rgb];
   sprites: HTMLCanvasElement[];
-  confettiShape: 'ember' | 'lightning' | 'shadow';
+  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
 }
 
 interface Spark {
@@ -107,7 +113,7 @@ interface Confetti {
   box: SparkBox;
   playerId: string;
   rgb: Rgb;
-  shape: 'ember' | 'lightning' | 'shadow';
+  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
 }
 
 interface Bolt {
@@ -277,7 +283,7 @@ export class LeaderSparks {
       const playerId = row.dataset.playerId ?? '';
       seen.add(playerId);
 
-      // Берем настройки для текущего уровня (максимум 8)
+      // Р‘РµСЂРµРј РЅР°СЃС‚СЂРѕР№РєРё РґР»СЏ С‚РµРєСѓС‰РµРіРѕ СѓСЂРѕРІРЅСЏ (РјР°РєСЃРёРјСѓРј 8)
       const tier = STREAK_TIERS[Math.min(streak, 8)] ?? STREAK_TIERS[1];
       const effectAttr = (row.dataset.streakEffect as StreakEffectId | undefined) ?? null;
       const effect = getStreakEffectPalette(effectAttr);
@@ -293,7 +299,7 @@ export class LeaderSparks {
         streak,
         bright: tier.bright,
         playerId,
-        tier, // Передаем весь объект настроек
+        tier, // РџРµСЂРµРґР°РµРј РІРµСЃСЊ РѕР±СЉРµРєС‚ РЅР°СЃС‚СЂРѕРµРє
         effectId: effectAttr ? effect.id : 'default',
         palette,
         sprites,
@@ -302,7 +308,7 @@ export class LeaderSparks {
 
       const previous = this.streaks.get(playerId);
       if (previous !== undefined && streak > previous) {
-        // Взрыв частиц при повышении серии
+        // Р’Р·СЂС‹РІ С‡Р°СЃС‚РёС† РїСЂРё РїРѕРІС‹С€РµРЅРёРё СЃРµСЂРёРё
         for (let i = 0; i < tier.burstCount; i++) {
           this.spawn(target, true);
         }
@@ -311,7 +317,7 @@ export class LeaderSparks {
             this.spawnConfetti(target, true);
           }
         }
-        if (target.effectId === 'flame' || target.effectId === 'shadow') {
+        if (target.effectId === 'flame' || target.effectId === 'shadow' || target.effectId === 'umbra') {
           for (let i = 0; i < 3 + Math.floor(target.streak * 0.4); i++) this.spawnPuff(target);
         }
         if (target.effectId === 'lightning') this.spawnBolt(target);
@@ -388,9 +394,9 @@ export class LeaderSparks {
         if (Math.random() < confettiRate * dt) this.spawnConfetti(target, false);
       }
 
-      // Flame / shadow atmospheric puffs.
-      if (target.effectId === 'flame' || target.effectId === 'shadow') {
-        const puffRate = 0.8 + target.streak * 0.14;
+      // Flame / shadow / umbra atmospheric puffs.
+      if (target.effectId === 'flame' || target.effectId === 'shadow' || target.effectId === 'umbra') {
+        const puffRate = (target.effectId === 'umbra' ? 1.0 : 0.8) + target.streak * 0.14;
         if (Math.random() < puffRate * dt) this.spawnPuff(target);
       }
 
@@ -404,26 +410,28 @@ export class LeaderSparks {
   }
 
   private spawnPuff(target: SparkTarget): void {
-    if (this.puffs.length >= 40) return;
+    if (this.puffs.length >= 50) return;
     const width = Math.max(1, target.right - target.left);
     const height = Math.max(1, target.bottom - target.top);
     const isFlame = target.effectId === 'flame';
+    const isUmbra = target.effectId === 'umbra';
     const palette = target.palette;
     const rgb = palette[Math.floor(Math.random() * palette.length)] ?? palette[0];
     const x = target.left + 4 + Math.random() * Math.min(width * 0.35, 60);
     const y = isFlame
       ? target.bottom - 2 - Math.random() * (height * 0.45)
-      : target.top + height * 0.3 + Math.random() * (height * 0.5);
-    const size = (isFlame ? 10 : 12) + Math.random() * (isFlame ? 14 : 18) + target.streak * 0.8;
+      : target.top + height * 0.25 + Math.random() * (height * 0.55);
+    const f = flightScale(target.streak);
+    const size = (isFlame ? 10 : isUmbra ? 14 : 12) + Math.random() * (isFlame ? 14 : isUmbra ? 22 : 18) + target.streak * 0.8;
     this.puffs.push({
       x,
       y,
-      vx: (isFlame ? 8 : 5) + Math.random() * (isFlame ? 16 : 10),
-      vy: isFlame ? -(10 + Math.random() * 18) : -(4 + Math.random() * 10),
+      vx: ((isFlame ? 8 : isUmbra ? 4 : 5) + Math.random() * (isFlame ? 16 : isUmbra ? 10 : 10)) * (0.75 + f * 0.4),
+      vy: isFlame ? (Math.random() - 0.5) * 10 : isUmbra ? -(2 + Math.random() * 8) : -(4 + Math.random() * 10),
       age: 0,
-      ttl: (isFlame ? 0.9 : 1.2) + Math.random() * (isFlame ? 0.9 : 1.2),
+      ttl: ((isFlame ? 0.9 : isUmbra ? 1.5 : 1.2) + Math.random() * (isFlame ? 0.9 : isUmbra ? 1.4 : 1.2)) * (0.75 + f * 0.55),
       size,
-      alpha: (isFlame ? 0.10 : 0.12) + Math.random() * 0.08,
+      alpha: (isFlame ? 0.10 : isUmbra ? 0.18 : 0.12) + Math.random() * 0.08,
       rgb,
       box: { left: target.left, right: target.right, top: target.top, bottom: target.bottom },
       playerId: target.playerId,
@@ -432,35 +440,56 @@ export class LeaderSparks {
   }
 
   private spawnConfetti(target: SparkTarget, burst: boolean): void {
-    if (this.confetti.length >= 90) return;
+    if (this.confetti.length >= 120) return;
     const width = Math.max(1, target.right - target.left);
     const height = Math.max(1, target.bottom - target.top);
     const t = target.tier;
     const palette = target.palette;
-    const rgb = palette[Math.floor(Math.random() * palette.length)] ?? palette[0];
     const isFlame = target.confettiShape === 'ember';
     const isShadow = target.confettiShape === 'shadow';
+    const isUmbra = target.confettiShape === 'umbra';
     const isLightning = target.confettiShape === 'lightning';
-    const sizeBase = (isShadow ? 2.8 : 2.2) + Math.random() * (isShadow ? 4.8 : 3.8) + target.streak * 0.15;
-    const x = target.left + 4 + Math.random() * Math.min(26, width * 0.18);
-    const y = isFlame
+    const isCandy = target.confettiShape === 'candy';
+    const isEmerald = target.confettiShape === 'emerald';
+    const isGold = target.confettiShape === 'gold';
+
+    const candyPalette: Rgb[] = [
+      [255, 120, 200], [255, 220, 90], [120, 220, 255], [140, 255, 170], [255, 160, 120], [190, 140, 255], [255, 245, 140],
+    ];
+    const emeraldPalette: Rgb[] = [
+      [210, 255, 230], [120, 235, 170], [60, 180, 120], [170, 255, 210], [120, 220, 255], [230, 255, 190],
+    ];
+    const goldPalette: Rgb[] = [
+      [255, 246, 200], [245, 210, 110], [220, 165, 60], [255, 232, 150], [255, 210, 90],
+    ];
+    const pickPalette = isCandy ? candyPalette : isEmerald ? emeraldPalette : isGold ? goldPalette : (palette as unknown as Rgb[]);
+    const rgb = pickPalette[Math.floor(Math.random() * pickPalette.length)] ?? palette[0];
+
+    const sizeBase = (isShadow || isUmbra ? 2.8 : isEmerald ? 2.4 : 2.2)
+      + Math.random() * (isShadow || isUmbra ? 5.2 : isEmerald ? 4.8 : isGold ? 4.2 : 3.8)
+      + target.streak * 0.15;
+    const x = target.left + 4 + Math.random() * Math.min(28, width * 0.2);
+    const y = (isFlame || isUmbra)
       ? target.bottom - 4 - Math.random() * Math.max(1, height * 0.7)
       : target.top + 4 + Math.random() * Math.max(1, height - 8);
-    const speed = (8 + Math.random() * 18 + target.streak * 1.4) * (burst ? 1.2 : 1);
-    const vyBase = isFlame ? -10 - Math.random() * 16
-      : isShadow ? -3 - Math.random() * 8
+    const f = flightScale(target.streak);
+    const speed = (10 + Math.random() * 18 + target.streak * 2.2) * (burst ? 1.15 : 1) * (0.75 + f * 0.35);
+    const vyBase = isFlame ? (Math.random() - 0.5) * 10
+      : (isShadow || isUmbra) ? -2 - Math.random() * 7
+      : isCandy ? (Math.random() - 0.2) * 10
+      : isGold ? (-2 + Math.random() * 10)
       : (Math.random() - 0.5) * 10;
     this.confetti.push({
       x,
       y,
-      vx: speed * (isLightning ? 1.25 : isShadow ? 0.8 : 1),
+      vx: speed * (isLightning ? 1.2 : isShadow ? 0.82 : isUmbra ? 0.72 : isGold ? 0.95 : 1),
       vy: vyBase,
       age: 0,
-      ttl: (isShadow ? 1.4 : 1.0) + Math.random() * 1.4 + (burst ? 0.2 : 0),
+      ttl: ((isShadow || isUmbra ? 1.4 : isEmerald ? 1.1 : 0.95) + Math.random() * 1.1 + (burst ? 0.15 : 0)) * (0.75 + f * 0.55),
       size: sizeBase,
       rot: Math.random() * Math.PI * 2,
-      vr: (Math.random() - 0.5) * (isLightning ? 5 : isShadow ? 1.8 : 3.5),
-      alpha: (isShadow ? 0.13 : 0.16) + Math.random() * 0.16 + t.bright * 0.05,
+      vr: (Math.random() - 0.5) * (isLightning ? 5 : (isShadow || isUmbra) ? 1.6 : isCandy ? 5.5 : isGold ? 4.5 : 3.5),
+      alpha: (isShadow ? 0.13 : isUmbra ? 0.2 : isEmerald ? 0.18 : 0.16) + Math.random() * 0.16 + t.bright * 0.05,
       box: { left: target.left, right: target.right, top: target.top, bottom: target.bottom },
       playerId: target.playerId,
       rgb,
@@ -478,7 +507,7 @@ export class LeaderSparks {
     const startX = target.left + 1.5;
     const startY = target.top + 2 + Math.random() * Math.max(1, height - 4);
 
-    const len = width * (0.22 + streak * 0.06 + Math.random() * 0.18);
+    const len = width * (0.18 + ((streak - 1) / 7) * 0.72 + Math.random() * 0.12);
     const endX = Math.min(target.right - 6, startX + len);
     const endY = Math.max(target.top + 2, Math.min(target.bottom - 2, startY + (Math.random() - 0.5) * height * (0.45 + streak * 0.03)));
 
@@ -559,7 +588,7 @@ export class LeaderSparks {
     const height = Math.max(1, target.bottom - target.top);
     const width = Math.max(1, target.right - target.left);
     const effectId = target.effectId;
-    // Умный выбор цвета на основе goldChance
+    // РЈРјРЅС‹Р№ РІС‹Р±РѕСЂ С†РІРµС‚Р° РЅР° РѕСЃРЅРѕРІРµ goldChance
     let paletteIndex: number;
     if (Math.random() < tier.goldChance) {
       paletteIndex = Math.random() < 0.7 ? 1 : 2;
@@ -567,35 +596,30 @@ export class LeaderSparks {
       paletteIndex = Math.random() < 0.5 ? 0 : 3;
     }
 
-    // Магия нелинейности: Math.pow дает много мелких частиц и мало крупных
+    // РњР°РіРёСЏ РЅРµР»РёРЅРµР№РЅРѕСЃС‚Рё: Math.pow РґР°РµС‚ РјРЅРѕРіРѕ РјРµР»РєРёС… С‡Р°СЃС‚РёС† Рё РјР°Р»Рѕ РєСЂСѓРїРЅС‹С…
     const randomFactor = Math.pow(Math.random(), 2.5);
     const size = tier.sizeMin + randomFactor * (tier.sizeMax - tier.sizeMin);
     const x = target.left + 1;
     const inset = Math.min(height * 0.35, size * 4 + 4);
     const y = target.top + inset + Math.random() * Math.max(1, height - inset * 2);
 
-    // Скорость и дальность полета
+    // РЎРєРѕСЂРѕСЃС‚СЊ Рё РґР°Р»СЊРЅРѕСЃС‚СЊ РїРѕР»РµС‚Р°
     const speedBase = tier.speedMin + Math.random() * (tier.speedMax - tier.speedMin);
-    const speed = effectId === 'lightning' ? speedBase * 1.25 : effectId === 'shadow' ? speedBase * 0.78 : speedBase;
-    const travelMultiplier = burst ? 1.15 : 1.0; // Взрывные частицы летят чуть дальше
-    const maxRange = (width - 26) * (0.4 + (target.streak / 8) * 0.6);
-    const travel = Math.max(14, maxRange * (0.3 + 0.7 * Math.random())) * travelMultiplier;
-    const ttlBase = Math.min(2.5, Math.max(0.4, travel / speed));
-    const ttl = effectId === 'shadow' ? ttlBase * 1.25 : effectId === 'lightning' ? ttlBase * 0.82 : ttlBase;
-    const vy = effectId === 'lightning'
-      ? (Math.random() - 0.5) * (3.2 + target.streak * 0.45)
-      : effectId === 'shadow'
-        ? (Math.random() - 0.7) * (1.2 + target.streak * 0.18)
-        : (Math.random() - 0.6) * (2 + target.streak * 0.3);
-
+    const f = flightScale(target.streak);
+    const speed = (effectId === 'lightning' ? speedBase * 1.2 : effectId === 'shadow' ? speedBase * 0.82 : speedBase) * (0.85 + f * 0.35);
+    const travelMultiplier = burst ? 1.1 : 1.0;
+    // 1..8 streak => ~25% .. ~95% of row width travel
+    const maxRange = (width - 18) * (0.18 + ((target.streak - 1) / 7) * 0.82);
+    const travel = Math.max(18, maxRange * (0.55 + 0.45 * Math.random())) * travelMultiplier;
+    const ttlBase = Math.min(3.4, Math.max(0.5, travel / Math.max(1, speed)));
+    const ttl = (effectId === 'shadow' ? ttlBase * 1.2 : effectId === 'lightning' ? ttlBase * 0.9 : ttlBase) * (0.9 + f * 0.15);
     this.sparks.push({
       x,
       y,
       px: x,
       py: y,
       vx: Math.min(speed * (effectId === 'lightning' ? 1.1 : 1), travel / ttl),
-      // На высоких уровнях добавляем хаотичности по вертикали для эффекта "взрыва"
-      vy,
+      vy: (Math.random() - 0.5) * (effectId === 'shadow' ? 8 : effectId === 'lightning' ? 10 : 12) * (burst ? 1.1 : 0.85),
       age: 0,
       ttl,
       size: effectId === 'shadow' ? size * 1.15 : size,
@@ -630,7 +654,7 @@ export class LeaderSparks {
       p.y += p.vy * dt;
       p.vx *= 1 - 0.15 * dt;
       p.vy *= 1 - 0.08 * dt;
-      p.vy += (p.shape === 'ember' ? -2 : p.shape === 'shadow' ? -0.8 : 0.4) * dt;
+      p.vy += (p.shape === 'ember' ? 0.15 : p.shape === 'shadow' ? -0.8 : 0.4) * dt;
       p.rot += p.vr * dt;
       confettiAlive.push(p);
     }
@@ -694,8 +718,9 @@ export class LeaderSparks {
       for (const p of group.puffs) {
         const t = p.age / p.ttl;
         const fadeIn = Math.min(1, t / 0.2);
-        const fadeOut = 1 - Math.max(0, (t - 0.2) / 0.8);
-        const a = p.alpha * fadeIn * fadeOut;
+        const fadeOut = 1 - Math.max(0, (t - 0.6) / 0.4);
+        const edge = Math.max(0, Math.min(1, (box.right - p.x) / EDGE_FADE));
+        const a = p.alpha * fadeIn * fadeOut * edge;
         if (a <= 0.01) continue;
         const [r, g, b] = p.rgb;
         const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size);
@@ -718,8 +743,9 @@ export class LeaderSparks {
       for (const p of group.confetti) {
         const t = p.age / p.ttl;
         const fadeIn = Math.min(1, t / 0.15);
-        const fadeOut = 1 - Math.max(0, (t - 0.25) / 0.75);
-        const alpha = p.alpha * fadeIn * fadeOut;
+        const fadeOut = 1 - Math.max(0, (t - 0.62) / 0.38);
+        const edge = Math.max(0, Math.min(1, (box.right - p.x) / EDGE_FADE));
+        const alpha = p.alpha * fadeIn * fadeOut * edge;
         if (alpha <= 0.01) continue;
         const flicker = p.shape === 'ember' ? (0.72 + 0.28 * Math.sin(p.age * 18 + p.x * 0.2)) : p.shape === 'shadow' ? (0.85 + 0.15 * Math.sin(p.age * 4 + p.y * 0.1)) : 1;
         ctx.save();
@@ -735,7 +761,7 @@ export class LeaderSparks {
       for (const spark of group.sparks) {
         const progress = spark.age / spark.ttl;
         const fadeIn = Math.min(1, progress / 0.18);
-        const fadeOut = 1 - Math.max(0, (progress - 0.45) / 0.55);
+        const fadeOut = 1 - Math.max(0, (progress - 0.68) / 0.32);
         const edge = Math.max(0, Math.min(1, (box.right - spark.x) / EDGE_FADE));
         const alpha = Math.max(0, Math.min(1, fadeIn * fadeOut * edge)) * spark.bright;
         if (alpha <= 0.01) continue;
@@ -820,7 +846,7 @@ export class LeaderSparks {
 
 function drawConfettiShape(
   ctx: CanvasRenderingContext2D,
-  shape: 'ember' | 'lightning' | 'shadow',
+  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra',
   size: number,
   rgb: Rgb,
 ): void {
@@ -882,6 +908,109 @@ function drawConfettiShape(
       ctx.stroke();
       break;
     }
+    case 'umbra': {
+      const smoke = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 2.0);
+      smoke.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.34)`);
+      smoke.addColorStop(0.5, `rgba(${Math.max(0, r - 20)}, ${Math.max(0, g - 20)}, ${Math.max(0, b - 20)}, 0.18)`);
+      smoke.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = smoke;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 2.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${Math.max(0, r - 25)}, ${Math.max(0, g - 25)}, ${Math.max(0, b - 20)}, 0.72)`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, size * 0.7, size * 1.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(180,180,195,0.12)';
+      ctx.stroke();
+      break;
+    }
+    case 'candy': {
+      ctx.save();
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.92)`;
+      const kind = Math.floor((size * 100) % 3);
+      if (kind === 0) {
+        { const x=-size*0.9,y=-size*0.55,w=size*1.8,h=size*1.1,rad=size*0.28; ctx.beginPath(); ctx.moveTo(x+rad,y); ctx.arcTo(x+w,y,x+w,y+h,rad); ctx.arcTo(x+w,y+h,x,y+h,rad); ctx.arcTo(x,y+h,x,y,rad); ctx.arcTo(x,y,x+w,y,rad); ctx.closePath(); }
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = Math.max(0.4, size * 0.1);
+        ctx.stroke();
+      } else if (kind === 1) {
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+        ctx.stroke();
+      } else {
+        { const x=-size*0.35,y=-size*1.0,w=size*0.7,h=size*2.0,rad=size*0.25; ctx.beginPath(); ctx.moveTo(x+rad,y); ctx.arcTo(x+w,y,x+w,y+h,rad); ctx.arcTo(x+w,y+h,x,y+h,rad); ctx.arcTo(x,y+h,x,y,rad); ctx.arcTo(x,y,x+w,y,rad); ctx.closePath(); }
+        ctx.fill();
+      }
+      ctx.restore();
+      break;
+    }
+    case 'emerald': {
+      const grad = ctx.createLinearGradient(-size, -size, size, size);
+      grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+      grad.addColorStop(0.35, `rgba(${r}, ${g}, ${b}, 0.9)`);
+      grad.addColorStop(1, `rgba(${Math.max(0, r - 50)}, ${Math.max(0, g - 40)}, ${Math.max(0, b - 30)}, 0.75)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 1.1);
+      ctx.lineTo(size * 0.75, -size * 0.2);
+      ctx.lineTo(size * 0.55, size * 0.9);
+      ctx.lineTo(0, size * 1.2);
+      ctx.lineTo(-size * 0.55, size * 0.9);
+      ctx.lineTo(-size * 0.75, -size * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220,255,235,0.45)';
+      ctx.lineWidth = Math.max(0.4, size * 0.1);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 1.1);
+      ctx.lineTo(0, size * 1.2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.stroke();
+      break;
+    }
+    case 'gold': {
+      const isCoin = ((size * 100) | 0) % 2 === 0;
+      if (isCoin) {
+        const grad = ctx.createRadialGradient(-size * 0.2, -size * 0.2, size * 0.1, 0, 0, size);
+        grad.addColorStop(0, 'rgba(255,252,220,0.95)');
+        grad.addColorStop(0.45, `rgba(${r}, ${g}, ${b}, 0.95)`);
+        grad.addColorStop(1, `rgba(${Math.max(0, r - 60)}, ${Math.max(0, g - 60)}, ${Math.max(0, b - 20)}, 0.85)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 0.95, size * 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 240, 170, 0.55)';
+        ctx.lineWidth = Math.max(0.5, size * 0.12);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(120, 80, 20, 0.25)';
+        ctx.lineWidth = Math.max(0.4, size * 0.08);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 0.55, size * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+        ctx.beginPath();
+        ctx.moveTo(0, -size);
+        ctx.lineTo(size * 0.45, -size * 0.25);
+        ctx.lineTo(size, 0);
+        ctx.lineTo(size * 0.45, size * 0.25);
+        ctx.lineTo(0, size);
+        ctx.lineTo(-size * 0.45, size * 0.25);
+        ctx.lineTo(-size, 0);
+        ctx.lineTo(-size * 0.45, -size * 0.25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,250,210,0.45)';
+        ctx.lineWidth = Math.max(0.4, size * 0.1);
+        ctx.stroke();
+      }
+      break;
+    }
   }
 }
 
@@ -907,3 +1036,4 @@ function buildSprite(rgb: Rgb): HTMLCanvasElement {
   ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
   return canvas;
 }
+
