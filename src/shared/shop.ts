@@ -293,6 +293,19 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     frameId: 'confetti',
     tag: 'NEW',
   },
+  {
+    id: 'frame_frost',
+    category: 'frames',
+    name: 'Морозная рамка',
+    description: 'Ледяная рамка с инеем и медленно кружащими снежинками вокруг аватара.',
+    art: '❄',
+    tone: '#bfe4ff',
+    price: 160,
+    currency: 'crystals',
+    maxLevel: 1,
+    frameId: 'frost',
+    tag: 'NEW',
+  },
 
   // ---------- Win streak effects ----------
   {
@@ -382,6 +395,19 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     currency: 'crystals',
     maxLevel: 1,
     streakId: 'gold',
+    tag: 'NEW',
+  },
+  {
+    id: 'streak_frost',
+    category: 'streaks',
+    name: 'Морозная серия',
+    description: 'Снежинки, иней и ледяные кристаллы, кружащие вокруг индикатора серии.',
+    art: '❄',
+    tone: '#bfe4ff',
+    price: 170,
+    currency: 'crystals',
+    maxLevel: 1,
+    streakId: 'frost',
     tag: 'NEW',
   },
 ];

@@ -321,7 +321,7 @@ import{H as Xi,V as d,b as v,k as yi,O as R,S as Nt,P as j,l as Ee,m as Rs,Q as 
             <div class="section-head"><span>Публикация и магазин</span><small>${s.published?"видна в игре":"черновик"}</small></div>
             ${ut("published","Опубликовать в магазине","Карта появится во вкладке «Карты» в игре",s.published===!0,!1)}
             <div class="field-grid two" style="margin-top:10px">
-              ${$("price","Стоимость (пепел)",s.price??0,0,99999,1,!1)}
+              ${$("price","Стоимость (кристаллы)",s.price??0,0,99999,1,!1)}
             </div>
             <p class="section-hint" style="margin-top:8px">0 = бесплатно. Стоимость можно менять в любое время; после «Применить в игру» магазин подхватит изменение.</p>
           </div>`}

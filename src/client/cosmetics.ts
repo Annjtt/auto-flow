@@ -1,10 +1,10 @@
 import { equippedFrameId, equippedStreakId } from './meta';
 
-export type FrameId = 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti';
-export type StreakEffectId = 'flame' | 'lightning' | 'shadow' | 'umbra' | 'candy' | 'emerald' | 'gold';
+export type FrameId = 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti' | 'frost';
+export type StreakEffectId = 'flame' | 'lightning' | 'shadow' | 'umbra' | 'candy' | 'emerald' | 'gold' | 'frost';
 
-export const FRAME_IDS: readonly FrameId[] = ['ember', 'gold', 'void', 'jade', 'electric', 'shadow', 'confetti'];
-export const STREAK_EFFECT_IDS: readonly StreakEffectId[] = ['flame', 'lightning', 'shadow', 'umbra', 'candy', 'emerald', 'gold'];
+export const FRAME_IDS: readonly FrameId[] = ['ember', 'gold', 'void', 'jade', 'electric', 'shadow', 'confetti', 'frost'];
+export const STREAK_EFFECT_IDS: readonly StreakEffectId[] = ['flame', 'lightning', 'shadow', 'umbra', 'candy', 'emerald', 'gold', 'frost'];
 
 const FRAME_SET = new Set<string>(FRAME_IDS);
 const STREAK_SET = new Set<string>(STREAK_EFFECT_IDS);
@@ -33,7 +33,7 @@ export interface FrameAuraConfig {
   id: FrameId;
   colors: readonly Rgb[];
   /** Particle shape style. */
-  shape: 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti';
+  shape: 'ember' | 'gold' | 'void' | 'jade' | 'electric' | 'shadow' | 'confetti' | 'frost';
 }
 
 export const FRAME_AURAS: Record<FrameId, FrameAuraConfig> = {
@@ -108,6 +108,16 @@ export const FRAME_AURAS: Record<FrameId, FrameAuraConfig> = {
       [190, 140, 255],
     ],
     shape: 'confetti',
+  },
+  frost: {
+    id: 'frost',
+    colors: [
+      [245, 252, 255],
+      [175, 220, 255],
+      [120, 180, 240],
+      [215, 242, 255],
+    ],
+    shape: 'frost',
   },
 };
 
@@ -235,7 +245,7 @@ class FrameAura {
   };
 
   private spawn(dt: number): void {
-    const rate = this.config.shape === 'shadow' ? 18 : this.config.shape === 'confetti' ? 14 : this.config.shape === 'electric' ? 12 : 10;
+    const rate = this.config.shape === 'shadow' ? 18 : this.config.shape === 'confetti' ? 14 : this.config.shape === 'electric' ? 12 : this.config.shape === 'frost' ? 15 : 10;
     this.spawnAcc += dt * rate;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
@@ -261,16 +271,16 @@ class FrameAura {
   }
 
   private emitOne(): void {
-    const max = this.config.shape === 'shadow' ? 46 : this.config.shape === 'confetti' ? 40 : this.config.shape === 'electric' ? 34 : 28;
+    const max = this.config.shape === 'shadow' ? 46 : this.config.shape === 'confetti' ? 40 : this.config.shape === 'electric' ? 34 : this.config.shape === 'frost' ? 42 : 28;
     if (this.particles.length > max) return;
     const center = this.size / 2;
     const angle = Math.random() * Math.PI * 2;
     // Spawn near center (under avatar), then drift outward.
     const spawnRadius = this.size * (0.04 + Math.random() * 0.12);
-    const speedMul = this.config.shape === 'shadow' ? 0.07 : this.config.shape === 'confetti' ? 0.11 : 0.09;
+    const speedMul = this.config.shape === 'shadow' ? 0.07 : this.config.shape === 'confetti' ? 0.11 : this.config.shape === 'frost' ? 0.06 : 0.09;
     const speed = this.size * (speedMul + Math.random() * speedMul);
-    const ttl = (this.config.shape === 'shadow' ? 1.8 : 1.3) + Math.random() * 1.4;
-    const size = this.size * ((this.config.shape === 'confetti' ? 0.02 : this.config.shape === 'shadow' ? 0.022 : 0.018) + Math.random() * (this.config.shape === 'shadow' ? 0.05 : 0.04));
+    const ttl = (this.config.shape === 'shadow' ? 1.8 : this.config.shape === 'frost' ? 2.2 : 1.3) + Math.random() * 1.4;
+    const size = this.size * ((this.config.shape === 'confetti' ? 0.02 : this.config.shape === 'shadow' ? 0.022 : this.config.shape === 'frost' ? 0.024 : 0.018) + Math.random() * (this.config.shape === 'shadow' ? 0.05 : this.config.shape === 'frost' ? 0.03 : 0.04));
     const palette = this.config.colors;
     const color = palette[Math.floor(Math.random() * palette.length)] ?? palette[0];
     const vx = Math.cos(angle) * speed + (Math.random() - 0.5) * speed * 0.25;
@@ -284,9 +294,9 @@ class FrameAura {
       ttl,
       size,
       rot: Math.random() * Math.PI * 2,
-      vr: (Math.random() - 0.5) * (this.config.shape === 'confetti' ? 4 : 2.2),
+      vr: (Math.random() - 0.5) * (this.config.shape === 'confetti' ? 4 : this.config.shape === 'frost' ? 1.4 : 2.2),
       color,
-      alpha: (this.config.shape === 'shadow' ? 0.2 : 0.18) + Math.random() * 0.18,
+      alpha: (this.config.shape === 'shadow' ? 0.2 : this.config.shape === 'frost' ? 0.28 : 0.18) + Math.random() * (this.config.shape === 'frost' ? 0.22 : 0.18),
       shape: this.config.shape,
     });
   }
@@ -391,6 +401,11 @@ class FrameAura {
       if (p.shape === 'shadow') {
         p.vy += this.size * 0.01 * dt; // slight downward ooze
         p.vx += Math.sin(p.age * 2.4) * this.size * 0.01 * dt;
+      }
+      if (p.shape === 'frost') {
+        // Snow drifts gently downward and sways side to side.
+        p.vy += this.size * 0.004 * dt;
+        p.vx += Math.sin(p.age * 1.7 + p.rot) * this.size * 0.006 * dt;
       }
       p.rot += p.vr * dt;
       const dx = p.x - center;
@@ -522,7 +537,7 @@ class FrameAura {
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
       ctx.globalAlpha = a;
-      drawShape(ctx, p.shape, p.size, p.color);
+      drawFrameAuraShape(ctx, p.shape, p.size, p.color);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -545,7 +560,7 @@ class FrameAura {
       ctx.translate(center + Math.cos(angle) * r, center + Math.sin(angle) * r);
       ctx.rotate(angle);
       ctx.globalAlpha = 0.18;
-      drawShape(ctx, this.config.shape, size, color);
+      drawFrameAuraShape(ctx, this.config.shape, size, color);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -570,7 +585,8 @@ function roundRectPath(
   ctx.closePath();
 }
 
-function drawShape(
+/** Draws one frame-aura particle shape (also reused by the quick-play hover effect). */
+export function drawFrameAuraShape(
   ctx: CanvasRenderingContext2D,
   shape: FrameAuraConfig['shape'],
   size: number,
@@ -582,7 +598,7 @@ function drawShape(
 
   // Soft smoky halo so particles read like bubbles/smoke around the edges.
   const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.6);
-  halo.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${shape === 'shadow' ? 0.16 : 0.28})`);
+  halo.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${shape === 'shadow' ? 0.16 : shape === 'frost' ? 0.12 : 0.28})`);
   halo.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
   ctx.fillStyle = halo;
   ctx.beginPath();
@@ -674,6 +690,36 @@ function drawShape(
       }
       break;
     }
+    case 'frost': {
+      // Snowflake: six icy arms with side branches and a crystal core.
+      ctx.strokeStyle = `rgba(240, 252, 255, 0.92)`;
+      ctx.lineWidth = Math.max(0.6, size * 0.22);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const ex = Math.cos(a) * size;
+        const ey = Math.sin(a) * size;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        const bx = Math.cos(a) * size * 0.62;
+        const by = Math.sin(a) * size * 0.62;
+        for (const side of [-1, 1]) {
+          const ba = a + side * (Math.PI / 4);
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ba) * size * 0.38, by + Math.sin(ba) * size * 0.38);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
   }
 }
 
@@ -749,7 +795,7 @@ export interface StreakEffectPalette {
   /** Extra CSS class on the row for optional styling. */
   rowClass: string;
   /** Shape used for extra confetti particles. */
-  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
+  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra' | 'frost';
 }
 
 export const STREAK_EFFECTS: Record<StreakEffectId, StreakEffectPalette> = {
@@ -836,6 +882,18 @@ export const STREAK_EFFECTS: Record<StreakEffectId, StreakEffectPalette> = {
     glowRgb: '240, 200, 100',
     rowClass: 'streak-effect-gold',
     confettiShape: 'gold',
+  },
+  frost: {
+    id: 'frost',
+    colors: [
+      [245, 252, 255],
+      [175, 220, 255],
+      [110, 175, 245],
+      [215, 242, 255],
+    ],
+    glowRgb: '150, 210, 255',
+    rowClass: 'streak-effect-frost',
+    confettiShape: 'frost',
   },
 };
 

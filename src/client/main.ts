@@ -24,11 +24,17 @@ import { Net } from './net';
 import { traitIcon, traitLabel } from './icons';
 import { LeaderSparks } from './leaderSparks';
 import {
+  FRAME_AURAS,
   applyAvatarFrame,
+  drawFrameAuraShape,
   getEquippedFrame,
   getEquippedStreakEffect,
   mountFrameAuras,
+  normalizeFrameId,
+  normalizeStreakEffectId,
   syncLocalAvatarFrames,
+  type FrameAuraConfig,
+  type Rgb,
 } from './cosmetics';
 import { ArenaScene, type FloatTextKind, type MapId } from './scene';
 import { ShopPreview } from './shopPreview';
@@ -2985,7 +2991,7 @@ function openGameSettingsModal(): void {
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.2.0</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.3.0</b></div>
               </div>
             </section>
             <section class="settings-column">
@@ -3104,6 +3110,15 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
   const statusClass = equipped ? 'is-equipped' : owned ? 'is-owned' : '';
   const tag = item.tag ? `<span class="store-tag">${escapeHtml(item.tag)}</span>` : '';
   const soon = item.comingSoon ? `<span class="store-tag soon">СКОРО</span>` : '';
+  const previewBtn =
+    item.category === 'frames' || item.category === 'streaks'
+      ? `<button class="store-preview-btn" type="button" data-store-preview="${item.id}" aria-label="Предпросмотр" title="Предпросмотр">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+            <circle cx="12" cy="12" r="2.7"/>
+          </svg>
+        </button>`
+      : '';
 
   let progress = '';
   let action = '';
@@ -3180,6 +3195,7 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
       ${artInner}
       ${tag}${soon}
       ${equipped ? '<span class="store-equipped-mark">✓</span>' : ''}
+      ${previewBtn}
     </div>
     <div class="store-card-body">
       <div class="store-card-head">
@@ -3194,7 +3210,15 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
   </article>`;
 }
 
-function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
+function renderStoreModal(
+  mode: StoreMode,
+  tab: ShopCategoryId,
+  options: { preserveScroll?: boolean } = {},
+): void {
+  closeStorePreview();
+  const prevScroll = options.preserveScroll
+    ? modalRoot.querySelector<HTMLElement>('.store-grid')?.scrollTop ?? 0
+    : 0;
   syncMapShopItems();
   ensureDefaultOwnership();
   const state = loadMeta();
@@ -3290,6 +3314,12 @@ function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
       renderStoreModal(mode, tabBtn.dataset.storeTab as ShopCategoryId);
       return;
     }
+    const previewBtn = target.closest<HTMLElement>('[data-store-preview]');
+    if (previewBtn?.dataset.storePreview) {
+      uiSound('tap');
+      openStorePreview(previewBtn.dataset.storePreview, mode, active);
+      return;
+    }
     const buyBtn = target.closest<HTMLElement>('[data-store-buy]');
     if (buyBtn?.dataset.storeBuy) {
       const res = buyItem(buyBtn.dataset.storeBuy);
@@ -3379,6 +3409,10 @@ function renderStoreModal(mode: StoreMode, tab: ShopCategoryId): void {
       }
     }
   });
+  if (prevScroll > 0) {
+    const grid = modalRoot.querySelector<HTMLElement>('.store-grid');
+    if (grid) grid.scrollTop = prevScroll;
+  }
 }
 
 function openShopModal(tab: ShopCategoryId = 'tower'): void {
@@ -3389,6 +3423,200 @@ function openShopModal(tab: ShopCategoryId = 'tower'): void {
 function openInventoryModal(tab: ShopCategoryId = 'tower'): void {
   uiSound('open');
   renderStoreModal('inventory', tab);
+}
+
+let storePreviewCleanup: (() => void) | null = null;
+
+function closeStorePreview(): void {
+  storePreviewCleanup?.();
+  storePreviewCleanup = null;
+  document.getElementById('storePreviewModal')?.remove();
+}
+
+/** Frame/streak preview with the same avatar and leaderboard visuals as the game. */
+function openStorePreview(itemId: string, mode: StoreMode, active: ShopCategoryId): void {
+  closeStorePreview();
+  const item = getShopItem(itemId);
+  if (!item) return;
+
+  const state = loadMeta();
+  const owned = ownedLevel(state, item.id) > 0;
+  const equipped = isEquipped(state, item.id);
+  const canAfford = getCurrency(item.currency) >= item.price;
+  const name = playerNameInput.value.trim() || 'Странник';
+  const level = levelForXp(playerXp());
+  const rank = rankForLevel(level);
+  const photo = storedAvatarPhoto();
+  const avatarMarkup = photo
+    ? `<img class="avatar-photo" src="${photo}" alt="" draggable="false" />`
+    : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`;
+
+  const isFrame = item.category === 'frames';
+  const isStreak = item.category === 'streaks';
+  const equippedFrame = getEquippedFrame();
+  const previewFrame = isFrame ? normalizeFrameId(item.frameId) ?? equippedFrame : equippedFrame;
+  const previewStreak = isStreak ? normalizeStreakEffectId(item.streakId) ?? 'flame' : null;
+  const glyph = currencyGlyph(item.currency);
+
+  const status = item.comingSoon
+    ? '<span class="store-state soon">Скоро</span>'
+    : equipped
+      ? '<span class="store-state equipped">Выбрано</span>'
+      : owned
+        ? `<button class="btn btn-primary store-equip" type="button" data-preview-equip="${item.id}">Выбрать</button>`
+        : `<button class="btn btn-primary store-buy ${item.currency === 'crystals' ? 'is-crystal' : 'is-ash'}" type="button" data-preview-buy="${item.id}" ${canAfford ? '' : 'disabled'}>
+            <span>Купить</span><b>${item.price} ${glyph}</b>
+          </button>`;
+
+  const frameStage = isFrame
+    ? `
+      <div class="store-frame-preview-stage">
+        <div class="store-frame-preview-card">
+          <div class="profile-block store-frame-preview-profile" aria-hidden="true" style="--rank-tone:${rank.tone}; --avatar-tone:${rank.tone}">
+            <span class="profile-avatar" style="--rank-tone:${rank.tone}">
+              <span class="avatar-glyph${previewFrame ? ' has-cosmetic-frame' : ''}"${previewFrame ? ` data-frame="${previewFrame}"` : ''}>
+                ${avatarMarkup}
+              </span>
+              <img class="profile-badge" src="${rank.image}" alt="" draggable="false" style="display:block" />
+            </span>
+            <span class="profile-meta">
+              <span class="profile-name">${escapeHtml(name)}</span>
+            </span>
+          </div>
+        </div>
+      </div>`
+    : '';
+
+  const lives = Math.max(4, Math.min(30, room?.settings.startingLives ?? 30));
+  const maxLives = 30;
+  const frameAttr = equippedFrame ? ` data-frame="${equippedFrame}"` : '';
+  const frameClass = equippedFrame ? ' has-cosmetic-frame' : '';
+  const streakRows = [1, 2, 3, 4, 5, 6, 7, 8]
+    .map((n) => {
+      const hp = Math.max(4, Math.round(lives - (n - 1) * ((lives - 4) / 7)));
+      const pct = Math.max(0, Math.min(100, (hp / maxLives) * 100));
+      const avatar = photo
+        ? `<span class="leader-avatar has-photo${frameClass}"${frameAttr}><img class="leader-photo" src="${photo}" alt="" decoding="async" /></span>`
+        : `<span class="leader-avatar${frameClass}"${frameAttr} style="--rank-tone:${rank.tone}" title="${escapeHtml(rank.id)} · ${escapeHtml(rank.name)}"><img class="leader-rank-icon" src="${rank.image}" alt="" draggable="false" /></span>`;
+      return `
+        <div class="leader-row self${pct <= 25 ? ' hp-low' : ''}${previewStreak ? ` streak-effect-${previewStreak}` : ''} store-streak-preview-row" data-player-id="preview-streak-${n}" data-streak="${n}"${previewStreak ? ` data-streak-effect="${previewStreak}"` : ''}>
+          <span class="leader-rank">${n}</span>
+          ${avatar}
+          <div class="leader-main">
+            <div class="leader-line">
+              <b class="leader-name">${escapeHtml(name)}</b>
+              <span class="leader-lives">${hp}</span>
+            </div>
+            <div class="leader-hp"><i style="width:${pct.toFixed(1)}%"></i></div>
+            <div class="leader-meta">
+              <span>lvl. ${level}</span>
+              <span class="leader-streak hot" title="Серия побед: ${n}">🔥 ${n}</span>
+            </div>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  const streakStage = isStreak
+    ? `
+      <div class="store-streak-preview-stage">
+        <div class="leaderboard-list store-streak-preview-list" id="storeStreakPreviewList">
+          ${streakRows}
+        </div>
+      </div>`
+    : '';
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'store-preview-backdrop';
+  backdrop.id = 'storePreviewModal';
+  backdrop.innerHTML = `
+    <div class="store-preview-modal ${isStreak ? 'is-streak' : 'is-frame'}" role="dialog" aria-modal="true" aria-label="Предпросмотр">
+      <div class="store-preview-head">
+        <div class="store-preview-title">
+          <b>${escapeHtml(item.name)}</b>
+          <small>${isStreak ? 'Предпросмотр серии побед (1–8)' : 'Предпросмотр рамки'}</small>
+        </div>
+        <button class="menu-orb tiny store-preview-close" id="closeStorePreview" type="button" aria-label="Закрыть" title="Закрыть">
+          <span class="orb-glyph close" aria-hidden="true"></span>
+        </button>
+      </div>
+      <div class="store-preview-body">
+        ${frameStage}
+        ${streakStage}
+      </div>
+      <div class="store-preview-foot">
+        <div class="store-preview-price">${
+          !owned && !item.comingSoon
+            ? `<span>Цена</span><b>${item.price} ${glyph}</b>`
+            : owned
+              ? '<span>В коллекции</span>'
+              : '<span>&nbsp;</span>'
+        }</div>
+        <div class="store-preview-actions">${status}</div>
+      </div>
+    </div>`;
+  document.body.appendChild(backdrop);
+
+  backdrop.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    if (target === backdrop || target.closest('#closeStorePreview')) {
+      uiSound('tap');
+      closeStorePreview();
+      return;
+    }
+
+    const buyBtn = target.closest<HTMLElement>('[data-preview-buy]');
+    if (buyBtn?.dataset.previewBuy) {
+      const res = buyItem(buyBtn.dataset.previewBuy);
+      if (res.ok) {
+        uiSound('buy');
+        closeStorePreview();
+        syncMenuWallet();
+        renderStoreModal(mode, active, { preserveScroll: true });
+        syncLocalAvatarFrames();
+        toast('Куплено', 'success');
+      } else {
+        uiSound('error');
+        toast(
+          res.reason === 'no_currency' || res.reason === 'no_ash'
+            ? 'Недостаточно валюты.'
+            : res.reason ?? 'Не удалось купить',
+          'error',
+        );
+      }
+      return;
+    }
+
+    const equipBtn = target.closest<HTMLElement>('[data-preview-equip]');
+    if (equipBtn?.dataset.previewEquip) {
+      const res = equipItem(equipBtn.dataset.previewEquip);
+      if (res.ok) {
+        uiSound('select');
+        const picked = getShopItem(equipBtn.dataset.previewEquip);
+        closeStorePreview();
+        renderStoreModal(mode, active, { preserveScroll: true });
+        syncName();
+        syncLocalAvatarFrames();
+        if (picked?.category === 'frames' || picked?.category === 'streaks') {
+          playersSig = '';
+          if (room) renderPlayers();
+        }
+      } else {
+        uiSound('error');
+        toast(res.reason ?? 'Не удалось выбрать', 'error');
+      }
+    }
+  });
+
+  mountFrameAuras(backdrop);
+  if (isStreak) {
+    const list = backdrop.querySelector<HTMLElement>('#storeStreakPreviewList');
+    if (list) {
+      const sparks = new LeaderSparks({ ignoreReducedMotion: true });
+      sparks.mount(list);
+      storePreviewCleanup = () => sparks.destroy();
+    }
+  }
 }
 
 function openModesModal(): void {
@@ -4238,6 +4466,271 @@ document.addEventListener('input', (event) => {
 }, { capture: true });
 
 byId('quickPlay').addEventListener('click', () => startQuickMatch({ maxPlayers: 6 }));
+mountQuickPlayHoverEffect();
+
+interface QuickPlayParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  ttl: number;
+  size: number;
+  rot: number;
+  vr: number;
+  color: Rgb;
+  shape: FrameAuraConfig['shape'];
+  alpha: number;
+}
+
+interface QuickPlayBolt {
+  age: number;
+  ttl: number;
+  alpha: number;
+  width: number;
+  lines: Array<Array<[number, number]>>;
+}
+
+/** Emits the equipped frame's particles behind the quick-play orb on hover. */
+function mountQuickPlayHoverEffect(): void {
+  const button = byId<HTMLButtonElement>('quickPlay');
+  const host = button.parentElement;
+  if (!host) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const canvas = document.createElement('canvas');
+  canvas.className = 'quickplay-hover-confetti';
+  canvas.setAttribute('aria-hidden', 'true');
+  host.insertBefore(canvas, button);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let particles: QuickPlayParticle[] = [];
+  let bolts: QuickPlayBolt[] = [];
+  let raf = 0;
+  let last = 0;
+  let hovering = false;
+  let fade = 0;
+  let spawnAcc = 0;
+  let boltAcc = 0;
+  let width = 0;
+  let height = 0;
+
+  const auraConfig = (): FrameAuraConfig => {
+    const id = getEquippedFrame();
+    return id ? FRAME_AURAS[id] : FRAME_AURAS.gold;
+  };
+
+  const resize = (): void => {
+    const rect = host.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const nextW = Math.max(320, Math.round(rect.width + 340));
+    const nextH = Math.max(320, Math.round(rect.height + 340));
+    const pixelW = Math.round(nextW * dpr);
+    const pixelH = Math.round(nextH * dpr);
+    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+      canvas.style.width = `${nextW}px`;
+      canvas.style.height = `${nextH}px`;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    width = nextW;
+    height = nextH;
+  };
+
+  const spawn = (x: number, y: number): void => {
+    const config = auraConfig();
+    for (let i = 0; i < 5; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 40 + Math.random() * 45;
+      particles.push({
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 24,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        age: 0,
+        ttl: 1.8 + Math.random() * 1.6,
+        size: 5 + Math.random() * 10,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 6,
+        color: config.colors[Math.floor(Math.random() * config.colors.length)] ?? config.colors[0],
+        shape: config.shape,
+        alpha: 0.45 + Math.random() * 0.35,
+      });
+    }
+    if (particles.length > 140) particles = particles.slice(-140);
+  };
+
+  const spawnBolt = (): void => {
+    if (bolts.length > 6) return;
+    const cx = width / 2;
+    const cy = height / 2;
+    const angle = Math.random() * Math.PI * 2;
+    const inner = 8;
+    const outer = Math.min(width, height) * (0.26 + Math.random() * 0.2);
+    const segments = 5 + Math.floor(Math.random() * 4);
+    const main: Array<[number, number]> = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const r = inner + (outer - inner) * t;
+      const jitter = (1 - t) * 0.12 + 0.03;
+      const a = angle + (Math.random() - 0.5) * jitter * Math.PI;
+      main.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+    const lines: Array<Array<[number, number]>> = [main];
+    const branchCount = 1 + Math.floor(Math.random() * 2);
+    for (let b = 0; b < branchCount; b++) {
+      const idx = 2 + Math.floor(Math.random() * Math.max(1, main.length - 3));
+      const [bx, by] = main[idx];
+      const branch: Array<[number, number]> = [[bx, by]];
+      const bSeg = 2 + Math.floor(Math.random() * 3);
+      const side = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.45);
+      for (let i = 1; i <= bSeg; i++) {
+        const t = i / bSeg;
+        const a = angle + side * t * 0.7 + (Math.random() - 0.5) * 0.15;
+        const r = inner + (outer - inner) * (idx / segments + t * 0.28);
+        branch.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+      }
+      lines.push(branch);
+    }
+    bolts.push({
+      age: 0,
+      ttl: 0.14 + Math.random() * 0.14,
+      alpha: 0.65 + Math.random() * 0.25,
+      width: 1.2 + Math.random() * 1,
+      lines,
+    });
+  };
+
+  const step = (time: number): void => {
+    raf = window.requestAnimationFrame(step);
+    const dt = last ? Math.min(0.04, (time - last) / 1000) : 0;
+    last = time;
+    resize();
+    ctx.clearRect(0, 0, width, height);
+
+    if (hovering) {
+      spawnAcc += dt * 10;
+      while (spawnAcc >= 1) {
+        spawnAcc -= 1;
+        spawn(width / 2, height / 2);
+      }
+      if (auraConfig().shape === 'electric') {
+        boltAcc += dt * (0.9 + Math.random() * 0.8);
+        while (boltAcc >= 1) {
+          boltAcc -= 1;
+          if (Math.random() < 0.75) spawnBolt();
+        }
+      } else {
+        boltAcc = 0;
+      }
+    } else {
+      spawnAcc = 0;
+      boltAcc = 0;
+    }
+    fade = hovering ? Math.min(1, fade + dt * 4) : Math.max(0, fade - dt * 1.8);
+
+    const alive: QuickPlayParticle[] = [];
+    for (const particle of particles) {
+      particle.age += dt;
+      if (particle.age >= particle.ttl) continue;
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vx *= 1 - 0.08 * dt;
+      particle.vy *= 1 - 0.08 * dt;
+      particle.rot += particle.vr * dt;
+
+      const progress = particle.age / particle.ttl;
+      const fadeIn = Math.min(1, progress / 0.12);
+      const fadeOut = 1 - Math.pow(progress, 1.5);
+      const alpha = Math.max(0, fadeIn * fadeOut * particle.alpha * (0.25 + fade * 0.75));
+      if (alpha <= 0.01) continue;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(particle.x, particle.y);
+      ctx.rotate(particle.rot);
+      drawFrameAuraShape(ctx, particle.shape, particle.size, particle.color);
+      ctx.restore();
+      alive.push(particle);
+    }
+    particles = alive;
+
+    bolts = bolts.filter((bolt) => {
+      bolt.age += dt;
+      return bolt.age < bolt.ttl;
+    });
+    if (bolts.length > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const bolt of bolts) {
+        const t = bolt.age / bolt.ttl;
+        const flicker = 0.6 + 0.4 * Math.sin(t * 40 + bolt.alpha * 10);
+        const a = bolt.alpha * (1 - t) * flicker * (0.25 + fade * 0.75);
+        if (a <= 0.02) continue;
+        for (let li = 0; li < bolt.lines.length; li++) {
+          const pts = bolt.lines[li];
+          if (pts.length < 2) continue;
+          const isBranch = li > 0;
+          const w = bolt.width * (isBranch ? 0.6 : 1);
+          const trace = (): void => {
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          };
+          ctx.globalAlpha = a * (isBranch ? 0.12 : 0.18);
+          ctx.strokeStyle = 'rgba(120, 200, 255, 0.95)';
+          ctx.lineWidth = w * 6;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          trace();
+          ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.25 : 0.4);
+          ctx.strokeStyle = 'rgba(150, 220, 255, 0.95)';
+          ctx.lineWidth = w * 2.8;
+          trace();
+          ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.7 : 0.95);
+          ctx.strokeStyle = 'rgba(230, 248, 255, 1)';
+          ctx.lineWidth = w * 1.1;
+          trace();
+          ctx.stroke();
+          ctx.globalAlpha = a * (isBranch ? 0.6 : 0.9);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 1)';
+          ctx.lineWidth = Math.max(0.5, w * 0.45);
+          trace();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    if (!hovering && fade <= 0.01 && particles.length === 0 && bolts.length === 0) {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+      last = 0;
+      fade = 0;
+      ctx.clearRect(0, 0, width, height);
+    }
+  };
+
+  const start = (): void => {
+    hovering = true;
+    if (!raf) {
+      last = 0;
+      raf = window.requestAnimationFrame(step);
+    }
+  };
+  const stop = (): void => {
+    hovering = false;
+  };
+
+  button.addEventListener('mouseenter', start);
+  button.addEventListener('mouseleave', stop);
+  button.addEventListener('focus', start);
+  button.addEventListener('blur', stop);
+}
 
 byId<HTMLFormElement>('createForm').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -4429,7 +4922,10 @@ document.addEventListener('pointermove', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
-    if (drag) cancelDrag();
+    if (document.getElementById('storePreviewModal')) {
+      uiSound('close');
+      closeStorePreview();
+    } else if (drag) cancelDrag();
     else if (modalRoot.innerHTML) closeModal();
     else if (shopOpen) setShopOpen(false);
     else if (selectedUid) {

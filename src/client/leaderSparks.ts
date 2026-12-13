@@ -79,7 +79,7 @@ interface SparkTarget extends SparkBox {
   effectId: StreakEffectId | 'default';
   palette: readonly [Rgb, Rgb, Rgb, Rgb];
   sprites: HTMLCanvasElement[];
-  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
+  confettiShape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra' | 'frost';
 }
 
 interface Spark {
@@ -113,7 +113,7 @@ interface Confetti {
   box: SparkBox;
   playerId: string;
   rgb: Rgb;
-  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra';
+  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra' | 'frost';
 }
 
 interface Bolt {
@@ -198,6 +198,20 @@ export class LeaderSparks {
     }
     this.resize();
     if (!this.raf) this.raf = window.requestAnimationFrame(this.tick);
+  }
+
+  /** Stops the loop and detaches the canvas (ephemeral previews). */
+  destroy(): void {
+    if (this.raf) window.cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.panel = null;
+    this.targets = [];
+    this.sparks = [];
+    this.confetti = [];
+    this.bolts = [];
+    this.puffs = [];
+    this.streaks.clear();
+    this.canvas.remove();
   }
 
   private tick = (time: number): void => {
@@ -452,6 +466,7 @@ export class LeaderSparks {
     const isCandy = target.confettiShape === 'candy';
     const isEmerald = target.confettiShape === 'emerald';
     const isGold = target.confettiShape === 'gold';
+    const isFrost = target.confettiShape === 'frost';
 
     const candyPalette: Rgb[] = [
       [255, 120, 200], [255, 220, 90], [120, 220, 255], [140, 255, 170], [255, 160, 120], [190, 140, 255], [255, 245, 140],
@@ -462,34 +477,40 @@ export class LeaderSparks {
     const goldPalette: Rgb[] = [
       [255, 246, 200], [245, 210, 110], [220, 165, 60], [255, 232, 150], [255, 210, 90],
     ];
-    const pickPalette = isCandy ? candyPalette : isEmerald ? emeraldPalette : isGold ? goldPalette : (palette as unknown as Rgb[]);
+    const frostPalette: Rgb[] = [
+      [245, 252, 255], [175, 220, 255], [110, 175, 245], [215, 242, 255], [255, 255, 255],
+    ];
+    const pickPalette = isCandy ? candyPalette : isEmerald ? emeraldPalette : isGold ? goldPalette : isFrost ? frostPalette : (palette as unknown as Rgb[]);
     const rgb = pickPalette[Math.floor(Math.random() * pickPalette.length)] ?? palette[0];
 
-    const sizeBase = (isShadow || isUmbra ? 2.8 : isEmerald ? 2.4 : 2.2)
-      + Math.random() * (isShadow || isUmbra ? 5.2 : isEmerald ? 4.8 : isGold ? 4.2 : 3.8)
+    const sizeBase = (isShadow || isUmbra ? 2.8 : isEmerald ? 2.4 : isFrost ? 2.0 : 2.2)
+      + Math.random() * (isShadow || isUmbra ? 5.2 : isEmerald ? 4.8 : isGold ? 4.2 : isFrost ? 4.0 : 3.8)
       + target.streak * 0.15;
     const x = target.left + 4 + Math.random() * Math.min(28, width * 0.2);
     const y = (isFlame || isUmbra)
       ? target.bottom - 4 - Math.random() * Math.max(1, height * 0.7)
-      : target.top + 4 + Math.random() * Math.max(1, height - 8);
+      : isFrost
+        ? target.top + 4 + Math.random() * Math.max(1, height * 0.55)
+        : target.top + 4 + Math.random() * Math.max(1, height - 8);
     const f = flightScale(target.streak);
     const speed = (10 + Math.random() * 18 + target.streak * 2.2) * (burst ? 1.15 : 1) * (0.75 + f * 0.35);
     const vyBase = isFlame ? (Math.random() - 0.5) * 10
       : (isShadow || isUmbra) ? -2 - Math.random() * 7
       : isCandy ? (Math.random() - 0.2) * 10
       : isGold ? (-2 + Math.random() * 10)
+      : isFrost ? 4 + Math.random() * 8
       : (Math.random() - 0.5) * 10;
     this.confetti.push({
       x,
       y,
-      vx: speed * (isLightning ? 1.2 : isShadow ? 0.82 : isUmbra ? 0.72 : isGold ? 0.95 : 1),
+      vx: speed * (isLightning ? 1.2 : isShadow ? 0.82 : isUmbra ? 0.72 : isGold ? 0.95 : isFrost ? 0.7 : 1),
       vy: vyBase,
       age: 0,
-      ttl: ((isShadow || isUmbra ? 1.4 : isEmerald ? 1.1 : 0.95) + Math.random() * 1.1 + (burst ? 0.15 : 0)) * (0.75 + f * 0.55),
+      ttl: ((isShadow || isUmbra ? 1.4 : isEmerald ? 1.1 : isFrost ? 1.3 : 0.95) + Math.random() * 1.1 + (burst ? 0.15 : 0)) * (0.75 + f * 0.55),
       size: sizeBase,
       rot: Math.random() * Math.PI * 2,
-      vr: (Math.random() - 0.5) * (isLightning ? 5 : (isShadow || isUmbra) ? 1.6 : isCandy ? 5.5 : isGold ? 4.5 : 3.5),
-      alpha: (isShadow ? 0.13 : isUmbra ? 0.2 : isEmerald ? 0.18 : 0.16) + Math.random() * 0.16 + t.bright * 0.05,
+      vr: (Math.random() - 0.5) * (isLightning ? 5 : (isShadow || isUmbra) ? 1.6 : isCandy ? 5.5 : isGold ? 4.5 : isFrost ? 2.6 : 3.5),
+      alpha: (isShadow ? 0.13 : isUmbra ? 0.2 : isEmerald ? 0.18 : isFrost ? 0.22 : 0.16) + Math.random() * 0.16 + t.bright * 0.05,
       box: { left: target.left, right: target.right, top: target.top, bottom: target.bottom },
       playerId: target.playerId,
       rgb,
@@ -654,7 +675,11 @@ export class LeaderSparks {
       p.y += p.vy * dt;
       p.vx *= 1 - 0.15 * dt;
       p.vy *= 1 - 0.08 * dt;
-      p.vy += (p.shape === 'ember' ? 0.15 : p.shape === 'shadow' ? -0.8 : 0.4) * dt;
+      p.vy += (p.shape === 'ember' ? 0.15 : p.shape === 'shadow' ? -0.8 : p.shape === 'frost' ? 0.8 : 0.4) * dt;
+      if (p.shape === 'frost') {
+        // Snow sways gently as it falls.
+        p.vx += Math.sin(p.age * 1.8 + p.rot) * 8 * dt;
+      }
       p.rot += p.vr * dt;
       confettiAlive.push(p);
     }
@@ -846,7 +871,7 @@ export class LeaderSparks {
 
 function drawConfettiShape(
   ctx: CanvasRenderingContext2D,
-  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra',
+  shape: 'ember' | 'lightning' | 'shadow' | 'candy' | 'emerald' | 'gold' | 'umbra' | 'frost',
   size: number,
   rgb: Rgb,
 ): void {
@@ -1009,6 +1034,45 @@ function drawConfettiShape(
         ctx.lineWidth = Math.max(0.4, size * 0.1);
         ctx.stroke();
       }
+      break;
+    }
+    case 'frost': {
+      // Snowflake: glowing icy six-armed crystal with side branches.
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 1.9);
+      glow.addColorStop(0, `rgba(235, 250, 255, 0.4)`);
+      glow.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, 0.16)`);
+      glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 1.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(245, 252, 255, 0.85)`;
+      ctx.lineWidth = Math.max(0.4, size * 0.16);
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const ex = Math.cos(a) * size;
+        const ey = Math.sin(a) * size;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        const bx = Math.cos(a) * size * 0.6;
+        const by = Math.sin(a) * size * 0.6;
+        for (const side of [-1, 1]) {
+          const ba = a + side * (Math.PI / 4);
+          ctx.beginPath();
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ba) * size * 0.36, by + Math.sin(ba) * size * 0.36);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.9)`;
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.3, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
   }
