@@ -4541,16 +4541,19 @@ function mountQuickPlayHoverEffect(): void {
 
   const spawn = (x: number, y: number): void => {
     const config = auraConfig();
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 4; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = 40 + Math.random() * 45;
+      // Spawn just outside the orb and fly outward so the halo is clearly visible.
+      const radius = 26 + Math.random() * 42;
+      const speed = 32 + Math.random() * 34;
+      const drift = (Math.random() - 0.5) * speed * 0.22;
       particles.push({
-        x: x + (Math.random() - 0.5) * 24,
-        y: y + (Math.random() - 0.5) * 24,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+        x: x + Math.cos(angle) * radius,
+        y: y + Math.sin(angle) * radius,
+        vx: Math.cos(angle) * speed - Math.sin(angle) * drift,
+        vy: Math.sin(angle) * speed + Math.cos(angle) * drift,
         age: 0,
-        ttl: 1.8 + Math.random() * 1.6,
+        ttl: 1.9 + Math.random() * 1.4,
         size: 5 + Math.random() * 10,
         rot: Math.random() * Math.PI * 2,
         vr: (Math.random() - 0.5) * 6,
@@ -4559,7 +4562,7 @@ function mountQuickPlayHoverEffect(): void {
         alpha: 0.45 + Math.random() * 0.35,
       });
     }
-    if (particles.length > 140) particles = particles.slice(-140);
+    if (particles.length > 70) particles = particles.slice(-70);
   };
 
   const spawnBolt = (): void => {
@@ -4611,7 +4614,7 @@ function mountQuickPlayHoverEffect(): void {
     ctx.clearRect(0, 0, width, height);
 
     if (hovering) {
-      spawnAcc += dt * 10;
+      spawnAcc += dt * 7;
       while (spawnAcc >= 1) {
         spawnAcc -= 1;
         spawn(width / 2, height / 2);

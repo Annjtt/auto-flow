@@ -489,24 +489,22 @@ export class LeaderSparks {
     const x = target.left + 4 + Math.random() * Math.min(28, width * 0.2);
     const y = (isFlame || isUmbra)
       ? target.bottom - 4 - Math.random() * Math.max(1, height * 0.7)
-      : isFrost
-        ? target.top + 4 + Math.random() * Math.max(1, height * 0.55)
-        : target.top + 4 + Math.random() * Math.max(1, height - 8);
+      : target.top + 4 + Math.random() * Math.max(1, height - 8);
     const f = flightScale(target.streak);
     const speed = (10 + Math.random() * 18 + target.streak * 2.2) * (burst ? 1.15 : 1) * (0.75 + f * 0.35);
     const vyBase = isFlame ? (Math.random() - 0.5) * 10
       : (isShadow || isUmbra) ? -2 - Math.random() * 7
       : isCandy ? (Math.random() - 0.2) * 10
       : isGold ? (-2 + Math.random() * 10)
-      : isFrost ? 4 + Math.random() * 8
+      : isFrost ? (Math.random() - 0.35) * 7
       : (Math.random() - 0.5) * 10;
     this.confetti.push({
       x,
       y,
-      vx: speed * (isLightning ? 1.2 : isShadow ? 0.82 : isUmbra ? 0.72 : isGold ? 0.95 : isFrost ? 0.7 : 1),
+      vx: speed * (isLightning ? 1.2 : isShadow ? 0.82 : isUmbra ? 0.72 : isGold ? 0.95 : isFrost ? 0.9 : 1),
       vy: vyBase,
       age: 0,
-      ttl: ((isShadow || isUmbra ? 1.4 : isEmerald ? 1.1 : isFrost ? 1.3 : 0.95) + Math.random() * 1.1 + (burst ? 0.15 : 0)) * (0.75 + f * 0.55),
+      ttl: ((isShadow || isUmbra ? 1.4 : isEmerald ? 1.1 : isFrost ? 1.15 : 0.95) + Math.random() * 1.1 + (burst ? 0.15 : 0)) * (0.75 + f * 0.55),
       size: sizeBase,
       rot: Math.random() * Math.PI * 2,
       vr: (Math.random() - 0.5) * (isLightning ? 5 : (isShadow || isUmbra) ? 1.6 : isCandy ? 5.5 : isGold ? 4.5 : isFrost ? 2.6 : 3.5),
@@ -675,10 +673,10 @@ export class LeaderSparks {
       p.y += p.vy * dt;
       p.vx *= 1 - 0.15 * dt;
       p.vy *= 1 - 0.08 * dt;
-      p.vy += (p.shape === 'ember' ? 0.15 : p.shape === 'shadow' ? -0.8 : p.shape === 'frost' ? 0.8 : 0.4) * dt;
+      p.vy += (p.shape === 'ember' ? 0.15 : p.shape === 'shadow' ? -0.8 : p.shape === 'frost' ? 0.15 : 0.4) * dt;
       if (p.shape === 'frost') {
-        // Snow sways gently as it falls.
-        p.vx += Math.sin(p.age * 1.8 + p.rot) * 8 * dt;
+        // Gentle horizontal sway while drifting right, matching the other streak shapes.
+        p.vx += Math.sin(p.age * 1.8 + p.rot) * 5 * dt;
       }
       p.rot += p.vr * dt;
       confettiAlive.push(p);

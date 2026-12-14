@@ -175,7 +175,7 @@
 }
 
 .avatar-frame-aura.avatar-frame-aura-frost {
-  filter: blur(0.4px) saturate(1.05);
+  filter: blur(0.8px) saturate(1.05);
   opacity: 0.95;
 }
 

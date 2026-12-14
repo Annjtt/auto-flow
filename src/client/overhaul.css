@@ -7668,7 +7668,7 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   transform:translate(-50%, -50%);
   pointer-events:none;
   z-index:0;
-  filter: blur(0.4px);
+  filter: blur(0.8px);
   opacity: 1;
 }
 .play-cluster .play-orb{ position:relative; z-index:2; }

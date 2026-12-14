@@ -245,7 +245,7 @@ class FrameAura {
   };
 
   private spawn(dt: number): void {
-    const rate = this.config.shape === 'shadow' ? 18 : this.config.shape === 'confetti' ? 14 : this.config.shape === 'electric' ? 12 : this.config.shape === 'frost' ? 15 : 10;
+    const rate = this.config.shape === 'shadow' ? 18 : this.config.shape === 'confetti' ? 14 : this.config.shape === 'electric' ? 12 : this.config.shape === 'frost' ? 9 : 10;
     this.spawnAcc += dt * rate;
     while (this.spawnAcc >= 1) {
       this.spawnAcc -= 1;
@@ -271,7 +271,7 @@ class FrameAura {
   }
 
   private emitOne(): void {
-    const max = this.config.shape === 'shadow' ? 46 : this.config.shape === 'confetti' ? 40 : this.config.shape === 'electric' ? 34 : this.config.shape === 'frost' ? 42 : 28;
+    const max = this.config.shape === 'shadow' ? 46 : this.config.shape === 'confetti' ? 40 : this.config.shape === 'electric' ? 34 : this.config.shape === 'frost' ? 30 : 28;
     if (this.particles.length > max) return;
     const center = this.size / 2;
     const angle = Math.random() * Math.PI * 2;
@@ -280,7 +280,12 @@ class FrameAura {
     const speedMul = this.config.shape === 'shadow' ? 0.07 : this.config.shape === 'confetti' ? 0.11 : this.config.shape === 'frost' ? 0.06 : 0.09;
     const speed = this.size * (speedMul + Math.random() * speedMul);
     const ttl = (this.config.shape === 'shadow' ? 1.8 : this.config.shape === 'frost' ? 2.2 : 1.3) + Math.random() * 1.4;
-    const size = this.size * ((this.config.shape === 'confetti' ? 0.02 : this.config.shape === 'shadow' ? 0.022 : this.config.shape === 'frost' ? 0.024 : 0.018) + Math.random() * (this.config.shape === 'shadow' ? 0.05 : this.config.shape === 'frost' ? 0.03 : 0.04));
+    // Frost mixes tiny crystals with occasional large flakes instead of one uniform size.
+    const frostBig = Math.random() < 0.28;
+    const size =
+      this.config.shape === 'frost'
+        ? this.size * (frostBig ? 0.026 + Math.random() * 0.018 : 0.008 + Math.random() * 0.012)
+        : this.size * ((this.config.shape === 'confetti' ? 0.02 : this.config.shape === 'shadow' ? 0.022 : 0.018) + Math.random() * (this.config.shape === 'shadow' ? 0.05 : 0.04));
     const palette = this.config.colors;
     const color = palette[Math.floor(Math.random() * palette.length)] ?? palette[0];
     const vx = Math.cos(angle) * speed + (Math.random() - 0.5) * speed * 0.25;
@@ -296,7 +301,7 @@ class FrameAura {
       rot: Math.random() * Math.PI * 2,
       vr: (Math.random() - 0.5) * (this.config.shape === 'confetti' ? 4 : this.config.shape === 'frost' ? 1.4 : 2.2),
       color,
-      alpha: (this.config.shape === 'shadow' ? 0.2 : this.config.shape === 'frost' ? 0.28 : 0.18) + Math.random() * (this.config.shape === 'frost' ? 0.22 : 0.18),
+      alpha: (this.config.shape === 'shadow' ? 0.2 : this.config.shape === 'frost' ? 0.22 : 0.18) + Math.random() * (this.config.shape === 'frost' ? 0.2 : 0.18),
       shape: this.config.shape,
     });
   }
@@ -692,6 +697,7 @@ export function drawFrameAuraShape(
     }
     case 'frost': {
       // Snowflake: six icy arms with side branches and a crystal core.
+      // The soft halo comes from the shared radial gradient above (cheap; no shadowBlur).
       ctx.strokeStyle = `rgba(240, 252, 255, 0.92)`;
       ctx.lineWidth = Math.max(0.6, size * 0.22);
       ctx.lineCap = 'round';
