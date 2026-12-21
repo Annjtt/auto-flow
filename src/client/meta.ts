@@ -255,6 +255,16 @@ export function equippedStreakId(): string | null {
   return getEquipped('streaks')?.streakId ?? null;
 }
 
+/** Premium bot ids unlocked in the shop, sent to the server for matchmaking. */
+export function ownedBotIds(): string[] {
+  const state = loadMeta();
+  const ids: string[] = [];
+  for (const item of shopItemsByCategory('bots')) {
+    if (item.botId && isOwned(state, item.id)) ids.push(item.botId);
+  }
+  return ids;
+}
+
 export function ensureDefaultOwnership(): MetaState {
   const state = loadMeta();
   let changed = false;

@@ -273,9 +273,9 @@ export type ClientMessage =
   | { type: 'auth'; name: string; token?: string; profileLevel?: number }
   | { type: 'set_name'; name: string }
   | { type: 'list_lobbies' }
-  | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings> }
+  | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings>; ownedBots?: string[] }
   | { type: 'join_lobby'; code: string }
-  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number; towerUpgrades?: Record<string, number> }
+  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number; towerUpgrades?: Record<string, number>; ownedBots?: string[] }
   | { type: 'tower_choose_relic'; relicId: string }
   | { type: 'leave_lobby' }
   | { type: 'ready'; ready: boolean }

@@ -14,6 +14,7 @@ import {
 import { Game } from './game';
 import { TOWER_MAX_HEARTS, TOWER_PREP_SECONDS, TOWER_STARTING_GOLD } from '../shared/tower';
 import { totalTowerUpgradeLevels } from '../shared/shop';
+import { BASE_BOT_NAMES, BOT_BY_ID, sanitizeOwnedBotIds } from '../shared/bots';
 import { TowerGame } from './tower';
 
 export interface Session {
@@ -46,16 +47,9 @@ interface Room {
   game: Game | TowerGame | null;
   createdAt: number;
   finishedAt: number | null;
+  /** Premium bot ids unlocked by the host; mixed into the random bot pool. */
+  premiumBots: string[];
 }
-
-/** Bots with official portraits — quick matches draw opponents from this pool first. */
-const BOT_MAIN_POOL = [
-  'Морн', 'Ксил', 'Ржавый', 'Игнис', 'Селена', 'Гром', 'Векс', 'Тень',
-];
-/** Bots without portraits yet; used only when a table needs more than the main pool. */
-const BOT_RESERVE_POOL = [
-  'Уголёк', 'Мира', 'Клык', 'Сайрус', 'Пепел', 'Нокс', 'Терн', 'Астра',
-];
 
 function shuffle<T>(list: readonly T[]): T[] {
   const copy = [...list];
@@ -225,7 +219,7 @@ export class RoomManager {
         this.sendLobbyList(session);
         return;
       case 'create_lobby':
-        this.createLobby(session, message.name, message.settings ?? {});
+        this.createLobby(session, message.name, message.settings ?? {}, message.ownedBots);
         return;
       case 'join_lobby':
         this.joinLobby(session, message.code);
@@ -315,7 +309,12 @@ export class RoomManager {
     }
   }
 
-  private createLobby(session: Session, rawName: unknown, rawSettings: Partial<LobbySettings>): void {
+  private createLobby(
+    session: Session,
+    rawName: unknown,
+    rawSettings: Partial<LobbySettings>,
+    rawOwnedBots?: unknown,
+  ): void {
     if (session.roomCode) return this.error(session, 'Сначала покиньте текущее лобби.');
     const code = this.newCode();
     const settings = sanitizeSettings(rawSettings);
@@ -336,6 +335,7 @@ export class RoomManager {
       game: null,
       createdAt: Date.now(),
       finishedAt: null,
+      premiumBots: sanitizeOwnedBotIds(rawOwnedBots),
     };
     this.rooms.set(code, room);
     session.roomCode = code;
@@ -379,6 +379,7 @@ export class RoomManager {
       game: null,
       createdAt: Date.now(),
       finishedAt: null,
+      premiumBots: sanitizeOwnedBotIds(message.ownedBots),
     };
     this.rooms.set(code, room);
     session.roomCode = code;
@@ -433,6 +434,7 @@ export class RoomManager {
       game: null,
       createdAt: Date.now(),
       finishedAt: null,
+      premiumBots: [],
     };
     this.rooms.set(code, room);
     session.roomCode = code;
@@ -583,9 +585,12 @@ export class RoomManager {
 
   private fillBots(room: Room): void {
     const usedNames = new Set(room.seats.map((s) => s.name));
-    // Shuffle both pools so every 1x6 / 1x8 match gets a fresh opponent set.
-    // Portrait bots come first; the reserve pool is only a fallback.
-    const available = [...shuffle(BOT_MAIN_POOL), ...shuffle(BOT_RESERVE_POOL)].filter(
+    // Base bots are always available; purchased premium bots join the same
+    // shuffled pool and can show up in any free seat.
+    const premiumNames = room.premiumBots
+      .map((id) => BOT_BY_ID.get(id)?.name)
+      .filter((name): name is string => Boolean(name));
+    const available = shuffle([...BASE_BOT_NAMES, ...premiumNames]).filter(
       (name) => !usedNames.has(name),
     );
     while (room.seats.length < room.settings.maxPlayers) {

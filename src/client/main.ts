@@ -40,6 +40,7 @@ import { ArenaScene, type FloatTextKind, type MapId } from './scene';
 import { ShopPreview } from './shopPreview';
 import { loadTuningFromServer } from './tuningRuntime';
 import { BUILTIN_MAP_META, mapAccent } from '../shared/maps';
+import { getBotById, portraitForBotName } from '../shared/bots';
 import { getCustomMap, getCustomMaps, loadMapsFromServer } from './mapRuntime';
 import { MenuBackdrop } from './menuBackdrop';
 import {
@@ -80,6 +81,7 @@ import {
   getTowerUpgrades,
   isEquipped,
   loadMeta,
+  ownedBotIds,
   ownedLevel,
   resetTowerUpgrades,
   towerUpgradeRefund,
@@ -1226,20 +1228,8 @@ function handleServerMessage(message: ServerMessage): void {
 const LOADING_MIN_MS = 5600;
 
 /** Bot portraits live in /img/bot/webp/<file>.webp and are keyed by bot name. */
-const BOT_PORTRAITS: Record<string, string> = {
-  'Морн': 'Morn',
-  'Ксил': 'Xyl',
-  'Ржавый': 'Rusty',
-  'Игнис': 'Ignis',
-  'Селена': 'Selena',
-  'Гром': 'Thunder',
-  'Векс': 'Vex',
-  'Тень': 'Shadow',
-};
-
 function portraitFor(name: string): string | null {
-  const file = BOT_PORTRAITS[name];
-  return file ? `/img/bot/webp/${file}.webp` : null;
+  return portraitForBotName(name);
 }
 
 function rankForBotDifficulty(difficulty: RoomView['players'][number]['botDifficulty']): RankDef | null {
@@ -2653,6 +2643,7 @@ function uiBlip(): void { uiSound('tap'); }
 function closeModal(): void {
   if (modalRoot.innerHTML) {
     uiSound('close');
+    destroyStoreCardSparks();
     modalRoot.innerHTML = '';
   }
 }
@@ -3054,7 +3045,7 @@ function startQuickMatch(options: { maxPlayers?: number; preset?: 'tower' } = {}
   gameOverShown = false;
   towerOverShown = false;
   surrenderPending = false;
-  net.send({ type: 'quick_play', maxPlayers: options.maxPlayers, preset: options.preset });
+  net.send({ type: 'quick_play', maxPlayers: options.maxPlayers, preset: options.preset, ownedBots: ownedBotIds() });
 }
 
 function startTowerRun(): void {
@@ -3096,10 +3087,20 @@ function storeTabButton(cat: (typeof SHOP_CATEGORIES)[number], active: ShopCateg
   </button>`;
 }
 
+let storeCardSparks: LeaderSparks[] = [];
+
+function destroyStoreCardSparks(): void {
+  for (const sparks of storeCardSparks) sparks.destroy();
+  storeCardSparks = [];
+}
+
 function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mode: StoreMode): string {
   const lvl = ownedLevel(state, item.id);
   const owned = lvl > 0;
-  const equipped = isEquipped(state, item.id);
+  const isBot = item.category === 'bots';
+  // Every purchased bot joins the random match pool, so bots are not equipped one at a time.
+  const equipped = !isBot && isEquipped(state, item.id);
+  const active = equipped || (isBot && owned);
   const maxed = lvl >= item.maxLevel;
   const isUpgrade = item.category === 'tower' && !!item.upgrade;
   const price = isUpgrade ? towerUpgradePrice(item, lvl) : item.price;
@@ -3107,7 +3108,7 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
   const canAfford = getCurrency(currency) >= price;
   const glyph = currencyGlyph(currency);
   const buyDisabled = item.comingSoon || maxed || (!canAfford && !owned);
-  const statusClass = equipped ? 'is-equipped' : owned ? 'is-owned' : '';
+  const statusClass = active ? 'is-equipped' : owned ? 'is-owned' : '';
   const tag = item.tag ? `<span class="store-tag">${escapeHtml(item.tag)}</span>` : '';
   const soon = item.comingSoon ? `<span class="store-tag soon">СКОРО</span>` : '';
   const previewBtn =
@@ -3153,7 +3154,9 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
     }
   } else {
     if (mode === 'shop') {
-      if (equipped) {
+      if (isBot && owned) {
+        action = `<span class="store-state equipped">В пуле соперников</span>`;
+      } else if (equipped) {
         action = `<span class="store-state equipped">Экипировано</span>`;
       } else if (owned) {
         action = `<button class="btn store-equip" type="button" data-store-equip="${item.id}">Экипировать</button>`;
@@ -3165,7 +3168,8 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
           </button>`;
       }
     } else {
-      if (equipped) action = `<span class="store-state equipped">Экипировано</span>`;
+      if (isBot && owned) action = `<span class="store-state equipped">В пуле соперников</span>`;
+      else if (equipped) action = `<span class="store-state equipped">Экипировано</span>`;
       else if (owned) action = `<button class="btn btn-primary store-equip" type="button" data-store-equip="${item.id}">Экипировать</button>`;
       else action = `<span class="store-state">Не куплено</span>`;
     }
@@ -3188,13 +3192,69 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
         <span class="map-art-grid"></span>
         <span class="map-art-shade"></span>
       </span>`;
+  } else if (item.category === 'bots' && item.botId) {
+    const bot = getBotById(item.botId);
+    if (bot) {
+      artInner = `<img class="store-bot-portrait" src="/img/bot/webp/${bot.portrait}.webp" alt="" loading="lazy" decoding="async" /><span class="store-card-glyph" aria-hidden="true">${item.art}</span>`;
+    }
+  } else if (item.category === 'frames' && item.frameId) {
+    const frameId = normalizeFrameId(item.frameId);
+    if (frameId) {
+      const rank = rankForLevel(levelForXp(playerXp()));
+      const photo = storedAvatarPhoto();
+      const avatarImg = photo
+        ? `<img class="avatar-photo" src="${photo}" alt="" draggable="false" />`
+        : `<img class="profile-rank-avatar" src="${rank.image}" alt="" draggable="false" />`;
+      artInner = `
+        <div class="store-frame-card-preview" aria-hidden="true">
+          <span class="profile-avatar store-frame-card-avatar" style="--rank-tone:${rank.tone}; --avatar-tone:${rank.tone}">
+            <span class="avatar-glyph has-cosmetic-frame" data-frame="${frameId}">
+              ${avatarImg}
+            </span>
+          </span>
+        </div>`;
+    }
+  } else if (item.category === 'streaks' && item.streakId) {
+    const streakId = normalizeStreakEffectId(item.streakId);
+    if (streakId) {
+      const previewStreak = 6;
+      const name = playerNameInput.value.trim() || 'Странник';
+      const level = levelForXp(playerXp());
+      const rank = rankForLevel(level);
+      const photo = storedAvatarPhoto();
+      const lives = Math.max(4, Math.min(30, room?.settings.startingLives ?? 30));
+      const maxLives = 30;
+      const hp = Math.max(4, Math.round(lives - (previewStreak - 1) * ((lives - 4) / 7)));
+      const pct = Math.max(0, Math.min(100, (hp / maxLives) * 100));
+      const avatar = photo
+        ? `<img class="leader-photo" src="${photo}" alt="" decoding="async" />`
+        : `<img class="leader-rank-icon" src="${rank.image}" alt="" draggable="false" />`;
+      artInner = `
+        <div class="store-streak-card-preview" aria-hidden="true">
+          <div class="leader-row self streak-effect-${streakId} store-streak-card-row" data-player-id="store-streak-${item.id}" data-streak="${previewStreak}" data-streak-effect="${streakId}">
+            <span class="leader-rank">1</span>
+            <span class="leader-avatar${photo ? ' has-photo' : ''}" style="--rank-tone:${rank.tone}">${avatar}</span>
+            <div class="leader-main">
+              <div class="leader-line">
+                <b class="leader-name">${escapeHtml(name)}</b>
+                <span class="leader-lives">${hp}</span>
+              </div>
+              <div class="leader-hp"><i style="width:${pct.toFixed(1)}%"></i></div>
+              <div class="leader-meta">
+                <span>lvl. ${level}</span>
+                <span class="leader-streak hot" title="Серия побед: ${previewStreak}">🔥 ${previewStreak}</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
   }
 
   return `<article class="store-card ${statusClass} ${isUpgrade ? 'is-upgrade' : ''} ${maxed ? 'is-maxed' : ''}" style="--store-tone:${item.tone}">
-    <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''}"${artStyle}>
+    <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''} ${item.category === 'bots' ? 'is-bot' : ''}"${artStyle}>
       ${artInner}
       ${tag}${soon}
-      ${equipped ? '<span class="store-equipped-mark">✓</span>' : ''}
+      ${active ? '<span class="store-equipped-mark">✓</span>' : ''}
       ${previewBtn}
     </div>
     <div class="store-card-body">
@@ -3216,6 +3276,7 @@ function renderStoreModal(
   options: { preserveScroll?: boolean } = {},
 ): void {
   closeStorePreview();
+  destroyStoreCardSparks();
   const prevScroll = options.preserveScroll
     ? modalRoot.querySelector<HTMLElement>('.store-grid')?.scrollTop ?? 0
     : 0;
@@ -3293,6 +3354,23 @@ function renderStoreModal(
         </div>
       </div>
     </div>`;
+
+  mountFrameAuras(modalRoot);
+  for (const host of modalRoot.querySelectorAll<HTMLElement>('.store-streak-card-preview')) {
+    const sparks = new LeaderSparks({ ignoreReducedMotion: true });
+    sparks.mount(host);
+    storeCardSparks.push(sparks);
+  }
+
+  for (const img of modalRoot.querySelectorAll<HTMLImageElement>('.store-bot-portrait')) {
+    const art = img.parentElement;
+    const markLoaded = (): void => {
+      art?.classList.add('has-portrait');
+    };
+    img.addEventListener('error', () => img.remove());
+    if (img.complete && img.naturalWidth > 0) markLoaded();
+    else img.addEventListener('load', markLoaded);
+  }
 
   const modal = byId('storeModal');
   byId('closeStore').addEventListener('click', closeModal);
@@ -4752,7 +4830,7 @@ byId<HTMLFormElement>('createForm').addEventListener('submit', (event) => {
   };
   gameOverShown = false;
   surrenderPending = false;
-  net.send({ type: 'create_lobby', name: String(form.get('roomName') ?? 'Арена'), settings });
+  net.send({ type: 'create_lobby', name: String(form.get('roomName') ?? 'Арена'), settings, ownedBots: ownedBotIds() });
 });
 
 byId('joinBtn').addEventListener('click', () => {
