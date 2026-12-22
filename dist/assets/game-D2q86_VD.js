@@ -386,7 +386,7 @@ import{T as wn,I as qi,G as Rs,a as ya,L as ji,E as is,S as bt,C as De,b as D,A 
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${ht.textContent??"Соединение..."}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${x(t)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.3.0</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.4.0</b></div>
               </div>
             </section>
             <section class="settings-column">

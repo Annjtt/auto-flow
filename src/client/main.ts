@@ -2873,7 +2873,7 @@ function openGameSettingsModal(): void {
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.3.0</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.4.0</b></div>
               </div>
             </section>
             <section class="settings-column">
