@@ -7252,7 +7252,21 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   object-position: center 22%;
   z-index: 1;
 }
-.store-card-art.is-bot.has-portrait .store-card-glyph {
+.store-upgrade-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 1;
+}
+.store-card-art.is-upgrade,
+.store-card-art.is-bot {
+  height: 136px;
+}
+.store-card-art.is-bot.has-portrait .store-card-glyph,
+.store-card-art.is-upgrade.has-portrait .store-card-glyph {
   display: none;
 }
 .store-frame-card-preview {
@@ -7578,6 +7592,8 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   .store-grid,
   .store-grid.is-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .store-card-art { height: 100px; }
+  .store-card-art.is-upgrade,
+  .store-card-art.is-bot { height: 118px; }
   .store-card-glyph { font-size: 40px; }
 }
 @media (max-width: 520px) {

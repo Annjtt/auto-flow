@@ -21,6 +21,7 @@ import {
   type UnitView,
 } from '../shared/types';
 import { Net } from './net';
+import { MusicManager, type MusicContext } from './music';
 import { traitIcon, traitLabel } from './icons';
 import { LeaderSparks } from './leaderSparks';
 import {
@@ -520,157 +521,45 @@ const scene = new ArenaScene(
   },
   currentMap,
 );
-const menuMusic = new Audio('/audio/menu.mp3');
-menuMusic.loop = true;
-menuMusic.preload = 'auto';
-menuMusic.volume = 0;
-const battleMusic = new Audio('/audio/battle.mp3');
-battleMusic.loop = true;
-battleMusic.preload = 'auto';
-battleMusic.volume = 0;
+const music = new MusicManager();
 let musicUnlocked = false;
-const musicFades = new WeakMap<HTMLAudioElement, number>();
-const musicFadeTargets = new WeakMap<HTMLAudioElement, number>();
-let activeMusicTrack: 'menu' | 'battle' | null = null;
 
 function musicTargetVolume(): number {
   return Math.min(1, Math.max(0, gameSettings.musicVolume));
 }
 
-function stopMusicFade(audio: HTMLAudioElement): void {
-  const raf = musicFades.get(audio);
-  if (raf !== undefined) {
-    cancelAnimationFrame(raf);
-    musicFades.delete(audio);
-  }
-}
-
-function fadeMusic(audio: HTMLAudioElement, target: number, durationMs: number, onDone?: () => void): void {
-  stopMusicFade(audio);
-  const safeTarget = Math.min(1, Math.max(0, target));
-  musicFadeTargets.set(audio, safeTarget);
-  const from = audio.volume;
-  if (durationMs <= 0 || Math.abs(from - safeTarget) < 0.001) {
-    audio.volume = safeTarget;
-    onDone?.();
-    return;
-  }
-  const started = performance.now();
-  const step = (now: number): void => {
-    const t = Math.min(1, (now - started) / durationMs);
-    const eased = t * (2 - t);
-    audio.volume = Math.min(1, Math.max(0, from + (safeTarget - from) * eased));
-    if (t < 1) {
-      musicFades.set(audio, requestAnimationFrame(step));
-    } else {
-      musicFades.delete(audio);
-      audio.volume = safeTarget;
-      onDone?.();
-    }
-  };
-  musicFades.set(audio, requestAnimationFrame(step));
-}
-
-function randomizeMusicStart(audio: HTMLAudioElement): void {
-  const apply = (): void => {
-    const duration = audio.duration;
-    if (!Number.isFinite(duration) || duration <= 2) return;
-    audio.currentTime = Math.random() * Math.max(0, duration - 2);
-  };
-  if (audio.readyState >= 1 && Number.isFinite(audio.duration)) {
-    apply();
-  } else {
-    audio.addEventListener('loadedmetadata', apply, { once: true });
-  }
-}
-
-function desiredMusicTrack(): 'menu' | 'battle' | null {
+function desiredMusicTrack(): MusicContext | null {
   if (!gameSettings.music) return null;
-  if (currentScreen === 'game' && room?.phase === 'combat') return 'battle';
-  if (currentScreen === 'menu' || currentScreen === 'auth' || currentScreen === 'play' || currentScreen === 'map' || currentScreen === 'create') return 'menu';
+  if (currentScreen === 'game') {
+    if (room?.tower) return 'tower';
+    if (!room) return null;
+    if (room.phase === 'combat') return 'battle';
+    if (room.phase === 'finished') return null;
+    return 'planning';
+  }
+  if (
+    currentScreen === 'menu' ||
+    currentScreen === 'auth' ||
+    currentScreen === 'play' ||
+    currentScreen === 'map' ||
+    currentScreen === 'create' ||
+    currentScreen === 'lobby'
+  ) {
+    return 'menu';
+  }
   return null;
 }
 
-function playMusicTrack(track: 'menu' | 'battle', targetVolume: number): void {
-  const audio = track === 'menu' ? menuMusic : battleMusic;
-  const other = track === 'menu' ? battleMusic : menuMusic;
-  const switchingTrack = activeMusicTrack !== track;
-
-  if (!other.paused || musicFades.has(other)) {
-    fadeMusic(other, 0, 800, () => {
-      other.pause();
-    });
-  }
-
-  const startAndFade = (): void => {
-    if (audio.paused) {
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
-    fadeMusic(audio, targetVolume, switchingTrack ? 1200 : 350);
-  };
-
-  if (switchingTrack) {
-    audio.volume = 0;
-    if (audio.readyState >= 1 && Number.isFinite(audio.duration) && audio.duration > 2) {
-      audio.currentTime = Math.random() * Math.max(0, audio.duration - 2);
-      startAndFade();
-    } else {
-      const onMeta = (): void => {
-        if (Number.isFinite(audio.duration) && audio.duration > 2) {
-          audio.currentTime = Math.random() * Math.max(0, audio.duration - 2);
-        }
-        if (desiredMusicTrack() === track) startAndFade();
-      };
-      audio.addEventListener('loadedmetadata', onMeta, { once: true });
-      if (audio.readyState === 0) audio.load();
-    }
-  } else {
-    if (audio.paused) {
-      const p = audio.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
-    fadeMusic(audio, targetVolume, 350);
-  }
-
-  activeMusicTrack = track;
-}
-
-function stopAllMusic(fadeMs = 900): void {
-  activeMusicTrack = null;
-  for (const audio of [menuMusic, battleMusic]) {
-    if (!audio.paused || audio.volume > 0.001 || musicFades.has(audio)) {
-      fadeMusic(audio, 0, fadeMs, () => {
-        audio.pause();
-      });
-    }
-  }
-}
-
 function syncMusic(): void {
-  const track = desiredMusicTrack();
-  const targetVolume = musicTargetVolume();
-
-  if (!musicUnlocked) {
-    menuMusic.volume = 0;
-    battleMusic.volume = 0;
-    return;
-  }
-
-  if (!track) {
-    stopAllMusic(900);
-    return;
-  }
-
-  playMusicTrack(track, targetVolume);
+  if (!musicUnlocked) return;
+  music.sync(desiredMusicTrack(), musicTargetVolume());
 }
 
 function unlockMusic(): void {
-  if (musicUnlocked) {
-    syncMusic();
-    return;
-  }
+  if (musicUnlocked) return;
   musicUnlocked = true;
+  window.removeEventListener('pointerdown', unlockMusic, { capture: true });
+  window.removeEventListener('keydown', unlockMusic, { capture: true });
   syncMusic();
 }
 
@@ -1057,6 +946,7 @@ function selectMap(id: MapId): void {
     // Map Lab, and the backdrop would otherwise keep the cached build.
     scene.setMap(id, doc);
     menuBackdrop?.setMap(id, doc);
+    showScreen('menu');
     return;
   }
   currentMap = id;
@@ -1065,6 +955,7 @@ function selectMap(id: MapId): void {
   menuBackdrop?.setMap(currentMap, getCustomMap(currentMap));
   syncMapLabels();
   renderMapGrid();
+  showScreen('menu');
   toast(`Доска: ${mapOption(currentMap).name}`, 'success');
 }
 
@@ -3180,7 +3071,9 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
 
   let artInner = `<span class="store-card-glyph" aria-hidden="true">${item.art}</span>`;
   let artStyle = '';
-  if (item.category === 'maps' && item.mapId) {
+  if (isUpgrade && item.artImage) {
+    artInner = `<img class="store-upgrade-art" src="${item.artImage}" alt="" loading="lazy" decoding="async" /><span class="store-card-glyph" aria-hidden="true">${item.art}</span>`;
+  } else if (item.category === 'maps' && item.mapId) {
     const opt = MAP_OPTIONS.find((m) => m.id === item.mapId);
     const doc = getCustomMap(item.mapId);
     const light = opt?.light ?? doc?.theme.tiles.playerLight ?? '#cfd3e8';
@@ -3251,7 +3144,7 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
   }
 
   return `<article class="store-card ${statusClass} ${isUpgrade ? 'is-upgrade' : ''} ${maxed ? 'is-maxed' : ''}" style="--store-tone:${item.tone}">
-    <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''} ${item.category === 'bots' ? 'is-bot' : ''}"${artStyle}>
+    <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''} ${item.category === 'bots' ? 'is-bot' : ''} ${isUpgrade ? 'is-upgrade' : ''}"${artStyle}>
       ${artInner}
       ${tag}${soon}
       ${active ? '<span class="store-equipped-mark">✓</span>' : ''}
@@ -3362,7 +3255,7 @@ function renderStoreModal(
     storeCardSparks.push(sparks);
   }
 
-  for (const img of modalRoot.querySelectorAll<HTMLImageElement>('.store-bot-portrait')) {
+  for (const img of modalRoot.querySelectorAll<HTMLImageElement>('.store-bot-portrait, .store-upgrade-art')) {
     const art = img.parentElement;
     const markLoaded = (): void => {
       art?.classList.add('has-portrait');
@@ -3417,7 +3310,7 @@ function renderStoreModal(
           }
         }
         syncMenuWallet();
-        renderStoreModal(mode, active);
+        renderStoreModal(mode, active, { preserveScroll: true });
       } else {
         uiSound('error');
         toast(res.reason === 'no_currency' || res.reason === 'no_ash' ? 'Недостаточно валюты.' : res.reason === 'max_level' ? 'Уже максимум.' : (res.reason ?? 'Не удалось купить'), 'error');
@@ -3429,6 +3322,12 @@ function renderStoreModal(
     if (resetBtn) {
       if (towerRefund <= 0) return;
       uiSound('open');
+      const resetScroll = modalRoot.querySelector<HTMLElement>('.store-grid')?.scrollTop ?? 0;
+      const backToStore = (): void => {
+        renderStoreModal(mode, active);
+        const grid = modalRoot.querySelector<HTMLElement>('.store-grid');
+        if (grid) grid.scrollTop = resetScroll;
+      };
       modalRoot.innerHTML = `
         <div class="modal-backdrop" id="resetTowerModal">
           <div class="modal confirm-modal store-reset-confirm">
@@ -3446,14 +3345,14 @@ function renderStoreModal(
             </div>
           </div>
         </div>`;
-      byId('cancelResetTower').addEventListener('click', () => { uiSound('close'); renderStoreModal(mode, active); });
+      byId('cancelResetTower').addEventListener('click', () => { uiSound('close'); backToStore(); });
       byId('confirmResetTower').addEventListener('click', () => {
         const res = resetTowerUpgrades();
-        if (res.ok) { uiSound('sell'); syncMenuWallet(); toast(`Улучшения сброшены. Возвращено ${res.refunded} ◈`, 'success'); renderStoreModal(mode, active); }
-        else { uiSound('error'); toast('Нет улучшений для сброса.', 'error'); renderStoreModal(mode, active); }
+        if (res.ok) { uiSound('sell'); syncMenuWallet(); toast(`Улучшения сброшены. Возвращено ${res.refunded} ◈`, 'success'); backToStore(); }
+        else { uiSound('error'); toast('Нет улучшений для сброса.', 'error'); backToStore(); }
       });
       byId('resetTowerModal').addEventListener('click', (e) => {
-        if ((e.target as HTMLElement).id === 'resetTowerModal') { uiSound('close'); renderStoreModal(mode, active); }
+        if ((e.target as HTMLElement).id === 'resetTowerModal') { uiSound('close'); backToStore(); }
       });
       return;
     }
@@ -3474,7 +3373,7 @@ function renderStoreModal(
             syncMapLabels();
           }
         }
-        renderStoreModal(mode, active);
+        renderStoreModal(mode, active, { preserveScroll: true });
         syncName();
         syncLocalAvatarFrames();
         if (item?.category === 'frames' || item?.category === 'streaks') {

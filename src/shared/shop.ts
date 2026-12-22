@@ -35,6 +35,8 @@ export interface ShopItemDef {
   description: string;
   /** Short label shown on card art. */
   art: string;
+  /** Optional card art image path, falls back to the glyph if missing. */
+  artImage?: string;
   tone: string;
   price: number;
   currency: ShopCurrency;
@@ -72,6 +74,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Запасное сердце',
     description: 'Начинайте забег с дополнительным сердцем. Спасает от фатальной ошибки.',
     art: '♥',
+    artImage: '/img/tower/webp/SpareHeart.webp',
     tone: '#ff7a8c',
     price: 120,
     currency: 'ash',
@@ -85,6 +88,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Казна башни',
     description: '+4 стартового золота за уровень. Быстрее собирайте первый отряд.',
     art: '◉',
+    artImage: '/img/tower/webp/TowerTreasury.webp',
     tone: '#f6dfa4',
     price: 70,
     currency: 'ash',
@@ -97,6 +101,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Песочные часы',
     description: '+5 секунд подготовки за уровень. Больше времени на расстановку.',
     art: '⧗',
+    artImage: '/img/tower/webp/Hourglass.webp',
     tone: '#8fb7ff',
     price: 50,
     currency: 'ash',
@@ -109,6 +114,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Ростовщик',
     description: '+2 золота после каждого пройденного этажа за уровень.',
     art: '⬡',
+    artImage: '/img/tower/webp/Moneylender.webp',
     tone: '#e3b964',
     price: 80,
     currency: 'ash',
@@ -121,6 +127,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Древний том',
     description: '+2 опыта отряда после каждого пройденного этажа за уровень.',
     art: '▤',
+    artImage: '/img/tower/webp/AncientTome.webp',
     tone: '#93a1b3',
     price: 75,
     currency: 'ash',
@@ -133,6 +140,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Каменная кровь',
     description: '+8% здоровья всем бойцам за уровень на весь забег.',
     art: '⛨',
+    artImage: '/img/tower/webp/StoneBlood.webp',
     tone: '#7fda9c',
     price: 85,
     currency: 'ash',
@@ -145,6 +153,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Кузня ярости',
     description: '+8% атаки всем бойцам за уровень на весь забег.',
     art: '⚔',
+    artImage: '/img/tower/webp/RageForge.webp',
     tone: '#f0a35e',
     price: 85,
     currency: 'ash',
@@ -157,6 +166,7 @@ export const SHOP_ITEMS: ShopItemDef[] = [
     name: 'Руны стали',
     description: '+4 брони всем бойцам за уровень на весь забег.',
     art: '◫',
+    artImage: '/img/tower/webp/SteelRunes.webp',
     tone: '#b0c4de',
     price: 95,
     currency: 'ash',
