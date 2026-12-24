@@ -201,6 +201,8 @@ interface LocalProfile {
   avatar: string;
 }
 
+const PROFILE_KEY = 'afterchess.profile';
+
 function migrateLegacyLocalStorage(): void {
   try {
     const toCopy: Array<[string, string]> = [];
@@ -297,8 +299,22 @@ function saveAccounts(accounts: LocalProfile[]): void {
   localStorage.setItem('afterchess.accounts', JSON.stringify(accounts));
 }
 
+/** Active remembered profile, valid only while it still matches a saved account. */
+function rememberedProfile(): LocalProfile | null {
+  const raw = readJson<Partial<LocalProfile> | null>(PROFILE_KEY, null);
+  if (!raw || typeof raw.name !== 'string' || typeof raw.avatar !== 'string') return null;
+  const name = raw.name.trim().slice(0, 18);
+  const avatar = raw.avatar;
+  if (!name || !AVATARS.some((entry) => entry.id === avatar)) return null;
+  return (
+    loadAccounts().find(
+      (account) => account.name.toLowerCase() === name.toLowerCase() && account.avatar === avatar,
+    ) ?? null
+  );
+}
+
 function storedAvatarId(): string {
-  const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
+  const profile = readJson<Partial<LocalProfile> | null>(PROFILE_KEY, null);
   const id = profile?.avatar ?? localStorage.getItem('afterchess.avatar') ?? AVATARS[0].id;
   return AVATARS.some((avatar) => avatar.id === id) ? id : AVATARS[0].id;
 }
@@ -1117,6 +1133,7 @@ function handleServerMessage(message: ServerMessage): void {
 
 // Long enough to actually look at the opponent portraits before the match.
 const LOADING_MIN_MS = 5600;
+const MATCH_INTRO_KEY = 'afterchess.matchIntro';
 
 /** Bot portraits live in /img/bot/webp/<file>.webp and are keyed by bot name. */
 function portraitFor(name: string): string | null {
@@ -1206,6 +1223,34 @@ function setLoadProgress(value: number): void {
   loadBar.style.width = `${(clamped * 100).toFixed(1)}%`;
 }
 
+function matchIntroId(target: RoomView): string {
+  return `${target.code}:${target.selfId}`;
+}
+
+function hasShownMatchIntro(target: RoomView): boolean {
+  try {
+    return sessionStorage.getItem(MATCH_INTRO_KEY) === matchIntroId(target);
+  } catch {
+    return false;
+  }
+}
+
+function rememberMatchIntro(target: RoomView): void {
+  try {
+    sessionStorage.setItem(MATCH_INTRO_KEY, matchIntroId(target));
+  } catch {
+    // The loader still works without persistence; a reload may show it again.
+  }
+}
+
+function clearMatchIntro(): void {
+  try {
+    sessionStorage.removeItem(MATCH_INTRO_KEY);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 function startMatchLoading(): void {
   if (!room || matchLoading) return;
   matchLoading = true;
@@ -1278,6 +1323,9 @@ function syncTowerRelicModal(): void {
 function handleRoom(nextRoom: RoomView): void {
   const previous = room;
   const enteringMatch = nextRoom.phase !== 'waiting' && (!previous || previous.phase === 'waiting');
+  // A reload reconnects to an already running room with no previous local
+  // state. The session marker keeps the intro from replaying for that match.
+  const showMatchIntro = enteringMatch && !hasShownMatchIntro(nextRoom);
   let didStarUp = false;
   if (previous?.self && nextRoom.self) {
     const prevStars = new Map<string, number>();
@@ -1322,7 +1370,10 @@ function handleRoom(nextRoom: RoomView): void {
   document.body.dataset.phase = nextRoom.phase;
   syncMusic();
 
-  if (enteringMatch) startMatchLoading();
+  if (showMatchIntro) {
+    rememberMatchIntro(nextRoom);
+    startMatchLoading();
+  }
 
   if (matchLoading) {
     // The loader covers the screen until the progress bar fills up. The game
@@ -1361,6 +1412,7 @@ function handleRoom(nextRoom: RoomView): void {
 function resetToMenu(): void {
   cancelDrag();
   cancelMatchLoading();
+  clearMatchIntro();
   room = null;
   battle = null;
   selectedUid = null;
@@ -2582,7 +2634,7 @@ function commitProfile(name: string, avatarId: string): string {
   playerNameInput.value = clean;
   localStorage.setItem('afterchess.name', clean);
   localStorage.setItem('afterchess.avatar', avatar);
-  localStorage.setItem('afterchess.profile', JSON.stringify({ name: clean, avatar }));
+  localStorage.setItem(PROFILE_KEY, JSON.stringify({ name: clean, avatar }));
   const accounts = loadAccounts();
   const index = accounts.findIndex((account) => account.name.toLowerCase() === clean.toLowerCase());
   const entry: LocalProfile = { name: clean, avatar };
@@ -2597,16 +2649,35 @@ function commitProfile(name: string, avatarId: string): string {
 function enterWithProfile(name: string, avatarId: string): void {
   commitProfile(name, avatarId);
   authMessage.textContent = '';
+  net.connect(currentName(), levelForXp(playerXp()));
   showScreen('menu');
 }
 
+function clearActiveProfile(): void {
+  localStorage.removeItem(PROFILE_KEY);
+  localStorage.removeItem('afterchess.name');
+  localStorage.removeItem('afterchess.avatar');
+  localStorage.removeItem(AVATAR_PHOTO_KEY);
+  playerNameInput.value = '';
+}
+
+function logoutToAuth(): void {
+  closeModal();
+  cancelMatchLoading();
+  clearMatchIntro();
+  net.resetIdentity();
+  clearActiveProfile();
+  setupAuth();
+  showScreen('auth');
+}
+
 function setupAuth(): void {
-  const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
+  const profile = rememberedProfile();
   const accounts = loadAccounts();
   renderAuthRankCard();
-  authNameInput.value = profile?.name ?? playerNameInput.value;
-  authContinue.classList.toggle('hidden', !profile?.name);
-  if (profile?.name) authContinue.textContent = `Продолжить как ${profile.name}`;
+  authNameInput.value = profile?.name ?? accounts[0]?.name ?? '';
+  authContinue.classList.toggle('hidden', !profile);
+  if (profile) authContinue.textContent = `Продолжить как ${profile.name}`;
   setAuthMode(accounts.length === 0 ? 'register' : 'login');
 }
 
@@ -2698,6 +2769,7 @@ function openProfileModal(): void {
           </div>
         </div>
         <div class="modal-actions">
+          <button class="btn btn-danger profile-logout-btn" id="logoutProfile" type="button">Выйти / сменить</button>
           <button class="btn" id="cancelProfile" type="button">Отмена</button>
           <button class="btn btn-primary" id="saveProfile" type="button">Сохранить</button>
         </div>
@@ -2795,6 +2867,7 @@ function openProfileModal(): void {
   const close = (): void => closeModal();
   byId('closeProfile').addEventListener('click', close);
   byId('cancelProfile').addEventListener('click', close);
+  byId('logoutProfile').addEventListener('click', logoutToAuth);
   byId('saveProfile').addEventListener('click', () => {
     saveAvatarPhoto(pendingPhoto);
     commitProfile(nameInput.value, selected);
@@ -2873,7 +2946,7 @@ function openGameSettingsModal(): void {
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.4.0</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.4.1</b></div>
               </div>
             </section>
             <section class="settings-column">
@@ -3014,7 +3087,6 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
 
   let progress = '';
   let action = '';
-  let priceLine = '';
 
   if (isUpgrade) {
     const pips = Array.from({ length: item.maxLevel }, (_, i) =>
@@ -3063,9 +3135,6 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
       else if (equipped) action = `<span class="store-state equipped">Экипировано</span>`;
       else if (owned) action = `<button class="btn btn-primary store-equip" type="button" data-store-equip="${item.id}">Экипировать</button>`;
       else action = `<span class="store-state">Не куплено</span>`;
-    }
-    if (!owned && !item.comingSoon) {
-      priceLine = `<div class="store-price ${currency === 'crystals' ? 'is-crystal' : 'is-ash'}"><span>Цена</span><b>${price} ${glyph}</b></div>`;
     }
   }
 
@@ -3143,7 +3212,7 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
     }
   }
 
-  return `<article class="store-card ${statusClass} ${isUpgrade ? 'is-upgrade' : ''} ${maxed ? 'is-maxed' : ''}" style="--store-tone:${item.tone}">
+  return `<article class="store-card ${statusClass} ${isBot ? 'is-bot' : ''} ${isUpgrade ? 'is-upgrade' : ''} ${maxed ? 'is-maxed' : ''}" style="--store-tone:${item.tone}">
     <div class="store-card-art ${item.category === 'maps' ? 'is-map' : ''} ${item.category === 'bots' ? 'is-bot' : ''} ${isUpgrade ? 'is-upgrade' : ''}"${artStyle}>
       ${artInner}
       ${tag}${soon}
@@ -3157,7 +3226,6 @@ function storeItemCard(item: ShopItemDef, state: ReturnType<typeof loadMeta>, mo
       </div>
       <p>${escapeHtml(item.description)}</p>
       ${progress}
-      ${priceLine}
       <div class="store-card-foot">${action}</div>
     </div>
   </article>`;
@@ -3915,9 +3983,9 @@ function setupAuthListeners(): void {
   });
 
   authContinue.addEventListener('click', () => {
-    const profile = readJson<Partial<LocalProfile> | null>('afterchess.profile', null);
-    if (!profile?.name) return;
-    enterWithProfile(profile.name, profile.avatar ?? storedAvatarId());
+    const profile = rememberedProfile();
+    if (!profile) return;
+    enterWithProfile(profile.name, profile.avatar);
   });
 }
 
@@ -4963,6 +5031,11 @@ if (storedName) {
   playerNameInput.value = storedName;
 }
 async function boot(): Promise<void> {
+  const remembered = rememberedProfile();
+  // A remembered profile opens the menu without flashing the auth screen while
+  // server tuning and maps are still loading.
+  if (remembered) document.getElementById('auth-screen')?.classList.remove('active');
+  else clearActiveProfile();
   ensureDefaultOwnership();
   // Pull the tuning published from the Unit Lab before the first room state
   // arrives, so new models, animations and stats all use the same values.
@@ -4988,8 +5061,13 @@ async function boot(): Promise<void> {
   setupAuth();
   setupAuthListeners();
   menuBackdrop = new MenuBackdrop(menuCanvas, currentMap, getCustomMap(currentMap));
-  showScreen('auth');
-  net.connect(currentName(), levelForXp(playerXp()));
+  document.documentElement.classList.remove('auth-pending');
+  if (remembered) {
+    enterWithProfile(remembered.name, remembered.avatar);
+  } else {
+    net.resetIdentity();
+    showScreen('auth');
+  }
 }
 
 void boot();

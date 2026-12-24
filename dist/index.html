@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="auth-pending">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#080a0e" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <title>After Chess — автошахматы</title>
+    <script>
+      // Keep the auth screen hidden until boot validates a saved profile, so it
+      // never flashes for users who are already signed in.
+      try {
+        const savedProfile =
+          localStorage.getItem('afterchess.profile') ?? localStorage.getItem('autoflow.profile');
+        if (!savedProfile) document.documentElement.classList.remove('auth-pending');
+      } catch {
+        document.documentElement.classList.remove('auth-pending');
+      }
+    </script>
     <link rel="preload" href="/fonts/bounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/bounded-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin />
@@ -13,12 +24,12 @@
     <link rel="preload" href="/img/win.png" as="image" />
     <link rel="preload" href="/img/loss.png" as="image" />
     <link rel="preload" href="/img/effects/loading.gif" as="image" />
-    <script type="module" crossorigin src="/assets/game-D2q86_VD.js"></script>
+    <script type="module" crossorigin src="/assets/game-sFT6ojlb.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/pointLight-DtMIqn9f.js">
     <link rel="modulepreload" crossorigin href="/assets/tuning-D-oEO9Dt.js">
     <link rel="modulepreload" crossorigin href="/assets/mapObjects-Bndl9JS5.js">
     <link rel="stylesheet" crossorigin href="/assets/pointLight-DYwN_Bcv.css">
-    <link rel="stylesheet" crossorigin href="/assets/game-Dy5RGl11.css">
+    <link rel="stylesheet" crossorigin href="/assets/game-RQdLJJRv.css">
   </head>
   <body data-map="jaddy" data-body-font="onest">
     <div id="app">

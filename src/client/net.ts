@@ -7,6 +7,7 @@ export class Net {
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private manualClose = false;
+  private connectionId = 0;
   private name = 'Странник';
   private profileLevel = 1;
   playerId = '';
@@ -32,15 +33,18 @@ export class Net {
 
   private open(): void {
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) return;
+    const connectionId = ++this.connectionId;
     this.onStatus('connecting');
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const socket = new WebSocket(`${protocol}//${location.host}/ws`);
     this.ws = socket;
     socket.addEventListener('open', () => {
+      if (connectionId !== this.connectionId || this.ws !== socket) return;
       this.onStatus('online');
       this.send({ type: 'auth', name: this.name, token: this.token || undefined, profileLevel: this.profileLevel });
     });
     socket.addEventListener('message', (event) => {
+      if (connectionId !== this.connectionId || this.ws !== socket) return;
       let message: ServerMessage;
       try {
         message = JSON.parse(event.data as string) as ServerMessage;
@@ -55,7 +59,8 @@ export class Net {
       this.onMessage(message);
     });
     socket.addEventListener('close', () => {
-      if (this.ws === socket) this.ws = null;
+      if (connectionId !== this.connectionId) return;
+      this.ws = null;
       this.onStatus('offline');
       if (!this.manualClose) {
         if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
@@ -66,6 +71,7 @@ export class Net {
       }
     });
     socket.addEventListener('error', () => {
+      if (connectionId !== this.connectionId) return;
       socket.close();
     });
   }
@@ -86,11 +92,29 @@ export class Net {
 
   disconnect(): void {
     this.manualClose = true;
+    this.connectionId++;
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.ws?.close();
+    const socket = this.ws;
     this.ws = null;
+    socket?.close();
+    this.onStatus('offline');
+  }
+
+  /** Ends the remembered server session without scheduling a reconnect. */
+  resetIdentity(): void {
+    this.disconnect();
+    this.token = '';
+    this.playerId = '';
+    this.name = 'Странник';
+    this.profileLevel = 1;
+    try {
+      localStorage.removeItem('afterchess.token');
+      localStorage.removeItem('autoflow.token');
+    } catch {
+      // Ignore storage access errors.
+    }
   }
 }

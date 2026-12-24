@@ -2542,6 +2542,8 @@ body:not(.in-game) .connection-badge { display: none; }
 
 #auth-screen.active { display: flex; }
 
+html.auth-pending #auth-screen { display: none; }
+
 .auth-backdrop {
   position: absolute;
   inset: 0;
@@ -4418,6 +4420,8 @@ body:not(.in-game) .connection-badge { display: none; }
 }
 
 .profile-modal .modal-actions .btn { border-radius: 6px; }
+
+.profile-modal .profile-logout-btn { margin-right: auto; }
 
 /* Profile v2: modern two-column layout */
 .profile-modal-v2 {
@@ -7261,9 +7265,11 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   object-position: center;
   z-index: 1;
 }
-.store-card-art.is-upgrade,
-.store-card-art.is-bot {
+.store-card-art.is-upgrade {
   height: 136px;
+}
+.store-card-art.is-bot {
+  height: 176px;
 }
 .store-card-art.is-bot.has-portrait .store-card-glyph,
 .store-card-art.is-upgrade.has-portrait .store-card-glyph {
@@ -7425,6 +7431,13 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Bot cards show the full character description; their height follows the text. */
+.store-card.is-bot .store-card-body p {
+  display: block;
+  min-height: 54px;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
 
 .store-upgrade { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 2px; }
 .store-pips { display: flex; gap: 4px; }
@@ -7452,17 +7465,6 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
 }
 .store-next span { display: block; font-size: 9px; color: var(--hud-dim); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 3px; }
 .store-next b { font-size: 12px; font-weight: 500; color: var(--hud-ivory); line-height: 1.4; }
-
-.store-price {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding: 10px 2px 0;
-  color: var(--hud-dim);
-  font-size: 11px;
-}
-.store-price b { color: var(--hud-gold-bright); font-family: var(--heading); font-size: 18px; font-weight: 400; }
 
 .store-card-foot { margin-top: auto; padding-top: 6px; }
 .store-buy, .store-equip { width: 100%; justify-content: center; }
@@ -7516,7 +7518,6 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   color: #eefaff;
   box-shadow: 0 0 0 1px rgba(140, 210, 255, 0.12);
 }
-.store-price.is-crystal b { color: #dff5ff; }
 .store-equip {
   padding: 11px 14px;
   font-family: var(--heading);
@@ -7592,8 +7593,8 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   .store-grid,
   .store-grid.is-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .store-card-art { height: 100px; }
-  .store-card-art.is-upgrade,
-  .store-card-art.is-bot { height: 118px; }
+  .store-card-art.is-upgrade { height: 118px; }
+  .store-card-art.is-bot { height: 148px; }
   .store-card-glyph { font-size: 40px; }
 }
 @media (max-width: 520px) {
