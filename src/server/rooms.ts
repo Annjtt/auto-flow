@@ -12,7 +12,13 @@ import {
   type ServerMessage,
 } from '../shared/types';
 import { Game } from './game';
-import { TOWER_MAX_HEARTS, TOWER_PREP_SECONDS, TOWER_STARTING_GOLD } from '../shared/tower';
+import {
+  TOWER_MAX_HEARTS,
+  TOWER_PREP_SECONDS,
+  TOWER_STARTING_GOLD,
+  normalizeTowerMode,
+  type TowerMode,
+} from '../shared/tower';
 import { totalTowerUpgradeLevels } from '../shared/shop';
 import { BASE_BOT_NAMES, BOT_BY_ID, sanitizeOwnedBotIds } from '../shared/bots';
 import { TowerGame } from './tower';
@@ -26,6 +32,8 @@ export interface Session {
   roomCode?: string;
   /** Highest tower floor this session has ever cleared (anti-farm baseline). */
   towerBestFloor?: number;
+  /** Per-route tower bests so fixed templates do not inflate each other. */
+  towerBestByMode?: Partial<Record<TowerMode, number>>;
 }
 
 interface Seat {
@@ -392,12 +400,16 @@ export class RoomManager {
     message: Extract<ClientMessage, { type: 'quick_play' }>,
   ): void {
     const code = this.newCode();
+    const mode = normalizeTowerMode(message.towerMode);
     const requestedBest =
       typeof message.towerBestFloor === 'number' && Number.isFinite(message.towerBestFloor)
         ? Math.max(0, Math.floor(message.towerBestFloor))
         : 0;
-    const bestFloor = Math.max(session.towerBestFloor ?? 0, requestedBest);
-    session.towerBestFloor = bestFloor;
+    const bestByMode = session.towerBestByMode ?? {};
+    const legacyBest = mode === 'endless' ? session.towerBestFloor ?? 0 : 0;
+    const bestFloor = Math.max(bestByMode[mode] ?? 0, legacyBest, requestedBest);
+    session.towerBestByMode = { ...bestByMode, [mode]: bestFloor };
+    if (mode === 'endless') session.towerBestFloor = bestFloor;
     const towerUpgrades = sanitizeTowerUpgrades(message.towerUpgrades);
     const settings = sanitizeSettings({
       ...DEFAULT_SETTINGS,
@@ -446,6 +458,7 @@ export class RoomManager {
       player: { id: session.id, name: session.name, isBot: false },
       settings,
       bestFloor,
+      mode,
       towerUpgrades,
       callbacks: {
         roomUpdate: () => this.broadcastRoom(roomRef),
@@ -454,7 +467,15 @@ export class RoomManager {
           if (target) this.send(target, { type: 'battle', battle: snapshot });
         },
         towerOver: (playerId, summary) => {
-          session.towerBestFloor = Math.max(session.towerBestFloor ?? 0, summary.floorsCleared);
+          const summaryMode = normalizeTowerMode(summary.mode);
+          const nextBest = Math.max(
+            session.towerBestByMode?.[summaryMode] ?? 0,
+            summary.floorsCleared,
+          );
+          session.towerBestByMode = { ...(session.towerBestByMode ?? {}), [summaryMode]: nextBest };
+          if (summaryMode === 'endless') {
+            session.towerBestFloor = Math.max(session.towerBestFloor ?? 0, summary.floorsCleared);
+          }
           roomRef.finishedAt = Date.now();
           const target = this.sessions.get(playerId);
           if (target && target.roomCode === roomRef.code) {

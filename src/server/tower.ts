@@ -7,18 +7,23 @@ import {
   TOWER_RELIC_EVERY,
   TOWER_STARTING_GOLD,
   TOWER_STARTING_LEVEL,
+  normalizeTowerMode,
   rollTowerRelics,
   toRelicView,
   towerBossName,
   towerEnemyModifiers,
+  towerFixedProgressReward,
+  towerFixedVictoryReward,
   towerFloorTheme,
   towerIsBossFloor,
+  towerModeConfig,
   towerModifiersForRelics,
   towerRelicById,
   towerRelicGoldPerFloor,
   towerRelicXpPerFloor,
   towerTokenRewardBreakdown,
   towerXpReward,
+  type TowerMode,
   type TowerRelicDef,
   type TowerRunSummary,
   type TowerView,
@@ -64,6 +69,8 @@ export interface TowerGameOptions {
   settings: LobbySettings;
   /** Personal best sent by the client; used for anti-farm meta rewards. */
   bestFloor: number;
+  /** Route chosen for this run; defaults to endless for compatibility. */
+  mode?: TowerMode;
   towerUpgrades?: Record<string, number>;
   callbacks: TowerGameCallbacks;
 }
@@ -101,10 +108,14 @@ export class TowerGame {
   round = 1;
   timeLeft = 0;
 
+  readonly mode: TowerMode;
+  /** Fixed floor count for this route, or `null` in endless mode. */
+  readonly floorLimit: number | null;
   floor = 1;
   hearts: number;
   maxHearts: number;
   private bestFloor: number;
+  private runCleared = false;
   private relics: string[] = [];
   private pendingRelics: string[] = [];
   private wave: TowerWaveUnit[] = [];
@@ -143,6 +154,8 @@ export class TowerGame {
     this.hostId = options.hostId;
     this.settings = options.settings;
     this.callbacks = options.callbacks;
+    this.mode = normalizeTowerMode(options.mode);
+    this.floorLimit = towerModeConfig(this.mode).floorLimit;
     this.bestFloor = Math.max(0, Math.floor(options.bestFloor));
     const baseHearts = Math.min(TOWER_MAX_HEARTS, Math.max(1, options.settings.startingLives || TOWER_MAX_HEARTS));
     const upgrades = applyTowerUpgrades(
@@ -396,9 +409,13 @@ export class TowerGame {
         this.player,
         3 + Math.floor(this.floor / 2) + towerRelicXpPerFloor(this.relics) + this.upgradeXpPerFloor,
       );
+      const clearedRoute = this.floorLimit !== null && this.floorsCleared >= this.floorLimit;
+      if (clearedRoute) this.runCleared = true;
       this.callbacks.toast(
         this.player.id,
-        `Этаж ${this.floor} пройден · +${income} золота` + (towerIsBossFloor(this.floor) ? ' · босс повержен!' : ''),
+        `Этаж ${this.floor} пройден · +${income} золота` +
+          (towerIsBossFloor(this.floor) ? ' · босс повержен!' : '') +
+          (clearedRoute ? ' · маршрут покорён!' : ''),
       );
     } else {
       this.hearts = Math.max(0, this.hearts - 1);
@@ -423,6 +440,12 @@ export class TowerGame {
       return;
     }
     if (this.lastOutcome === 'win') {
+      // A fixed route ends in victory immediately after its final floor; no
+      // relic choice or next-floor prep is needed for the last fight.
+      if (this.runCleared && this.floorLimit !== null) {
+        this.finish('victory');
+        return;
+      }
       if (this.floor % TOWER_RELIC_EVERY === 0) {
         const choices = rollTowerRelics(this.relics, 3);
         if (choices.length > 0) {
@@ -483,27 +506,55 @@ export class TowerGame {
     }
   }
 
-  private finish(reason: 'defeat' | 'surrender'): void {
+  private finish(reason: 'defeat' | 'surrender' | 'victory'): void {
     if (this.finished) return;
     this.finished = true;
     this.phase = 'finished';
     this.timeLeft = 0;
     this.player.alive = false;
-    const tokenReward = towerTokenRewardBreakdown(this.floorsCleared, this.bestFloor, this.bossesDefeated);
+    const victory = reason === 'victory';
+
+    let xp: number;
+    let tokens: number;
+    let tokensBase: number;
+    let tokensRecord = 0;
+    let tokensBoss = 0;
+    if (this.floorLimit !== null) {
+      // Fixed routes pay either their full victory reward (the client turns
+      // this into the once-per-day main reward or the reduced repeat reward)
+      // or a small progress reward proportional to cleared floors.
+      const reward = victory
+        ? towerFixedVictoryReward(this.mode)
+        : towerFixedProgressReward(this.mode, this.floorsCleared);
+      xp = reward.xp;
+      tokens = reward.ash;
+      tokensBase = reward.ash;
+    } else {
+      const tokenReward = towerTokenRewardBreakdown(this.floorsCleared, this.bestFloor, this.bossesDefeated);
+      xp = towerXpReward(this.floorsCleared, this.bossesDefeated);
+      tokens = tokenReward.total;
+      tokensBase = tokenReward.base;
+      tokensRecord = tokenReward.recordBonus;
+      tokensBoss = tokenReward.bossBonus;
+    }
+
     const summary: TowerRunSummary = {
       runId: this.code,
-      floor: this.floor,
+      mode: this.mode,
+      floorLimit: this.floorLimit,
+      floor: victory && this.floorLimit !== null ? this.floorLimit : this.floor,
       floorsCleared: this.floorsCleared,
       bossesDefeated: this.bossesDefeated,
       heartsLeft: this.hearts,
       durationSeconds: Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)),
-      xp: towerXpReward(this.floorsCleared, this.bossesDefeated),
-      tokens: tokenReward.total,
-      tokensBase: tokenReward.base,
-      tokensRecord: tokenReward.recordBonus,
-      tokensBoss: tokenReward.bossBonus,
+      xp,
+      tokens,
+      tokensBase,
+      tokensRecord,
+      tokensBoss,
       newBest: this.floorsCleared > this.bestFloor,
       bestFloor: this.bestFloor,
+      victory,
       reason,
     };
     this.summary = summary;
@@ -785,6 +836,8 @@ export class TowerGame {
 
   private towerView(): TowerView {
     return {
+      mode: this.mode,
+      floorLimit: this.floorLimit,
       floor: this.floor,
       hearts: this.hearts,
       maxHearts: this.maxHearts,

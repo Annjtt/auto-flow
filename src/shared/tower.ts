@@ -10,6 +10,126 @@ export const TOWER_RELIC_EVERY = 3;
 /** Boss floors: 10, 20, 30... */
 export const TOWER_BOSS_EVERY = 10;
 
+export type TowerMode = 'endless' | 'fixed10' | 'fixed15' | 'fixed20';
+export type FixedTowerMode = Exclude<TowerMode, 'endless'>;
+
+export interface TowerModeReward {
+  xp: number;
+  ash: number;
+}
+
+export interface TowerModeDef {
+  id: TowerMode;
+  /** Floor count for fixed routes; `null` means endless. */
+  floorLimit: number | null;
+  name: string;
+  badge: string;
+  kicker: string;
+  audience: string;
+  description: string;
+  glyph: string;
+  tone: string;
+  /** Once-per-day main reward for clearing every floor of a fixed route. */
+  daily: TowerModeReward | null;
+  /** Reduced reward for a repeat clear or partial progress on a fixed route. */
+  repeat: TowerModeReward | null;
+}
+
+/**
+ * Tower routes. Fixed routes end in victory after clearing the listed number
+ * of floors and pay their main reward once per day. Endless is the original
+ * unlimited climb with soft daily caps.
+ */
+export const TOWER_MODES: TowerModeDef[] = [
+  {
+    id: 'fixed10',
+    floorLimit: 10,
+    name: '10 этажей',
+    badge: 'Простой',
+    kicker: 'Для старта',
+    audience: 'Начальный уровень',
+    description: 'Босс на 10-м этаже. Проверка базового отряда.',
+    glyph: '10',
+    tone: '#7de09a',
+    daily: { xp: 70, ash: 60 },
+    repeat: { xp: 20, ash: 18 },
+  },
+  {
+    id: 'fixed15',
+    floorLimit: 15,
+    name: '15 этажей',
+    badge: 'Средний',
+    kicker: 'Средняя прокачка',
+    audience: 'Средний уровень',
+    description: 'Два босса. Нужны реликвии и крепкая экономика.',
+    glyph: '15',
+    tone: '#f6c66a',
+    daily: { xp: 120, ash: 110 },
+    repeat: { xp: 35, ash: 32 },
+  },
+  {
+    id: 'fixed20',
+    floorLimit: 20,
+    name: '20 этажей',
+    badge: 'Сложный',
+    kicker: 'Поздняя стадия',
+    audience: 'Сложный уровень',
+    description: 'Два усиленных босса. Испытание для прокачанной башни.',
+    glyph: '20',
+    tone: '#ff7a6b',
+    daily: { xp: 200, ash: 180 },
+    repeat: { xp: 55, ash: 50 },
+  },
+  {
+    id: 'endless',
+    floorLimit: null,
+    name: 'Бесконечный забег',
+    badge: '∞',
+    kicker: 'Классический режим',
+    audience: 'Без лимита этажей',
+    description: 'Этажи без конца и рекорды.',
+    glyph: '∞',
+    tone: '#ffb45e',
+    daily: null,
+    repeat: null,
+  },
+];
+
+const TOWER_MODE_BY_ID = new Map<TowerMode, TowerModeDef>(TOWER_MODES.map((mode) => [mode.id, mode]));
+
+export function normalizeTowerMode(raw: unknown): TowerMode {
+  return raw === 'fixed10' || raw === 'fixed15' || raw === 'fixed20' || raw === 'endless' ? raw : 'endless';
+}
+
+export function isFixedTowerMode(mode: TowerMode): mode is FixedTowerMode {
+  return mode !== 'endless';
+}
+
+export function towerModeConfig(mode: TowerMode): TowerModeDef {
+  return TOWER_MODE_BY_ID.get(mode) ?? TOWER_MODE_BY_ID.get('endless')!;
+}
+
+export function towerFixedVictoryReward(mode: TowerMode): TowerModeReward {
+  const reward = towerModeConfig(mode).daily;
+  return reward ? { ...reward } : { xp: 0, ash: 0 };
+}
+
+export function towerFixedRepeatReward(mode: TowerMode): TowerModeReward {
+  const reward = towerModeConfig(mode).repeat;
+  return reward ? { ...reward } : { xp: 0, ash: 0 };
+}
+
+/** Partial reward for a fixed route that ended before the last floor. */
+export function towerFixedProgressReward(mode: TowerMode, floorsCleared: number): TowerModeReward {
+  const def = towerModeConfig(mode);
+  if (!def.floorLimit || !def.repeat) return { xp: 0, ash: 0 };
+  const ratio = Math.max(0, Math.min(1, Math.floor(floorsCleared) / def.floorLimit));
+  return {
+    xp: Math.round(def.repeat.xp * ratio),
+    ash: Math.round(def.repeat.ash * ratio),
+  };
+}
+
 export interface TowerRelicDef {
   id: string;
   name: string;
@@ -38,6 +158,9 @@ export interface TowerRelicView {
 }
 
 export interface TowerView {
+  mode: TowerMode;
+  /** Fixed floor count, or `null` in endless mode. */
+  floorLimit: number | null;
   floor: number;
   hearts: number;
   maxHearts: number;
@@ -55,6 +178,10 @@ export interface TowerView {
 export interface TowerRunSummary {
   /** Unique id of this run; the client uses it to avoid double rewards. */
   runId: string;
+  /** Route played in this run. */
+  mode: TowerMode;
+  /** Floor count for fixed routes, or `null` in endless mode. */
+  floorLimit: number | null;
   /** Floor the run ended on. */
   floor: number;
   floorsCleared: number;
@@ -73,7 +200,9 @@ export interface TowerRunSummary {
   tokensBoss?: number;
   newBest: boolean;
   bestFloor: number;
-  reason: 'defeat' | 'surrender';
+  /** True when every floor of a fixed route was cleared. */
+  victory: boolean;
+  reason: 'defeat' | 'surrender' | 'victory';
 }
 
 /**

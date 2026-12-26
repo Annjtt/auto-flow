@@ -1,7 +1,7 @@
 {
   "name": "after-chess",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "description": "After Chess - browser auto battler with Babylon.js and authoritative multiplayer",
   "scripts": {

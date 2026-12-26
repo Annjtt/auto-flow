@@ -47,12 +47,22 @@ import { MenuBackdrop } from './menuBackdrop';
 import {
   awardTowerRun,
   loadTowerMeta,
+  towerDailyAshLeft,
+  towerDailyMainAvailable,
   towerDailyXpLeft,
+  towerModeBest,
+  towerModeClears,
   TOWER_DAILY_XP_CAP,
 } from './tower';
 import {
+  TOWER_MODES,
   TOWER_RELIC_EVERY,
+  isFixedTowerMode,
+  normalizeTowerMode,
+  towerModeConfig,
   towerTitle,
+  type TowerMode,
+  type TowerModeDef,
   type TowerRelicView,
   type TowerRunSummary,
   type TowerView,
@@ -393,7 +403,9 @@ let towerOverShown = false;
 let relicModalKey = '';
 let surrenderPending = false;
 /** Set when the player asks for another tower run before the server confirms leaving. */
-let pendingTowerRestart = false;
+let pendingTowerRestart: TowerMode | null = null;
+/** Set when the player wants to pick another tower mode after leaving a run. */
+let pendingTowerModesModal = false;
 type ScreenName = 'auth' | 'menu' | 'play' | 'map' | 'create' | 'lobby' | 'game';
 let currentScreen: ScreenName = 'auth';
 let createOrigin: ScreenName = 'menu';
@@ -498,6 +510,7 @@ let menuBackdrop: MenuBackdrop | null = null;
 
 const matchLoader = byId('matchLoader');
 const loadRoster = byId('loadRoster');
+const loadCaption = byId('loadCaption');
 const loadBar = byId('loadBar');
 
 const storedName = localStorage.getItem('afterchess.name') ?? '';
@@ -1209,6 +1222,18 @@ function revealLoadedPortraits(): void {
 function renderMatchRoster(): void {
   if (!room) return;
   const selfId = room.selfId;
+  const isTower = Boolean(room.tower);
+  matchLoader.classList.toggle('is-tower', isTower);
+  loadRoster.classList.toggle('is-tower', isTower);
+  loadCaption.hidden = !isTower;
+  matchLoader.setAttribute('aria-label', isTower ? 'Загрузка испытания башни' : 'Загрузка матча');
+  if (isTower) {
+    const self = room.players.find((player) => player.id === selfId) ?? room.players[0];
+    loadRoster.style.removeProperty('--cols');
+    loadRoster.innerHTML = self ? loadCardMarkup(self, true) : '';
+    revealLoadedPortraits();
+    return;
+  }
   // The splash is a peek at the table, so shuffle it on every match. The self
   // card stays identifiable through its gold outline and "вы" tag.
   const ordered = shuffle(room.players.slice());
@@ -1292,7 +1317,7 @@ function finishMatchLoading(): void {
   matchLoader.classList.add('leaving');
   window.setTimeout(() => {
     matchLoader.classList.add('hidden');
-    matchLoader.classList.remove('leaving');
+    matchLoader.classList.remove('leaving', 'is-tower');
     setLoadProgress(0);
   }, 520);
 }
@@ -1302,7 +1327,7 @@ function cancelMatchLoading(): void {
   matchLoading = false;
   window.clearInterval(loadTimer);
   matchLoader.classList.add('hidden');
-  matchLoader.classList.remove('leaving');
+  matchLoader.classList.remove('leaving', 'is-tower');
   document.body.classList.remove('is-match-loading');
   setLoadProgress(0);
 }
@@ -1434,8 +1459,12 @@ function resetToMenu(): void {
   syncMenuAsh();
   net.send({ type: 'list_lobbies' });
   if (pendingTowerRestart) {
-    pendingTowerRestart = false;
-    startTowerRun();
+    const mode = pendingTowerRestart;
+    pendingTowerRestart = null;
+    startTowerRun(mode);
+  } else if (pendingTowerModesModal) {
+    pendingTowerModesModal = false;
+    openTowerModesModal();
   }
 }
 
@@ -1778,7 +1807,11 @@ function renderGame(): void {
   hudXpText.textContent = self.level >= MAX_LEVEL ? 'макс.' : `${self.xp} / ${xpNeeded}`;
   hudRoundKicker.textContent = tower ? 'этаж' : 'раунд';
   byId('hudRound').textContent = String(tower ? tower.floor : room.round);
-  byId('hudMaxRounds').textContent = tower ? '∞' : String(room.maxRounds);
+  byId('hudMaxRounds').textContent = tower
+    ? tower.floorLimit
+      ? String(tower.floorLimit)
+      : '∞'
+    : String(room.maxRounds);
   hudUnitCount.textContent = String(self.board.length);
   hudLevelCap.textContent = String(self.level);
   const focusPercent = Math.max(0, Math.min(1, self.board.length / Math.max(1, self.level)));
@@ -1825,8 +1858,9 @@ function opponentLine(): string {
   if (!room) return '';
   const tower = room.tower;
   if (tower) {
+    const floorText = tower.floorLimit ? `${tower.floor}/${tower.floorLimit}` : `${tower.floor}`;
     if (room.phase === 'combat') {
-      return `Бой · этаж ${tower.floor} · ${tower.enemyName}`;
+      return `Бой · этаж ${floorText} · ${tower.enemyName}`;
     }
     if (room.phase === 'result') {
       const word =
@@ -1835,13 +1869,13 @@ function opponentLine(): string {
           : room.self?.lastResult === 'draw'
             ? 'ничья · сердце потеряно'
             : 'поражение · сердце потеряно';
-      return `${word} · этаж ${tower.floor}`;
+      return `${word} · этаж ${floorText}`;
     }
     if (room.phase === 'relic') return 'Выберите реликвию';
     if (room.phase === 'prep') {
       return tower.boss
         ? `Босс этажа · ${tower.enemyName}`
-        : `Этаж ${tower.floor} · ${tower.enemyName}`;
+        : `Этаж ${floorText} · ${tower.enemyName}`;
     }
     if (room.phase === 'finished') return 'Забег завершён';
     return 'Башня ждёт';
@@ -2001,6 +2035,26 @@ function renderPlayers(): void {
   mountFrameAuras(playersPanel);
 }
 
+/** Relic illustrations live in /img/tower/relics/webp/<file>.webp and are keyed by relic id. */
+const TOWER_RELIC_ART: Record<string, string> = {
+  iron_oath: '/img/tower/relics/webp/IronOath.webp',
+  whetstone: '/img/tower/relics/webp/Whetstone.webp',
+  frenzy_drum: '/img/tower/relics/webp/FrenzyDrum.webp',
+  plated_heart: '/img/tower/relics/webp/PlatedHeart.webp',
+  arcane_focus: '/img/tower/relics/webp/ArcaneFocus.webp',
+  vampiric_fang: '/img/tower/relics/webp/VampiricFang.webp',
+  dodge_cloak: '/img/tower/relics/webp/DodgeCloak.webp',
+  hunter_eye: '/img/tower/relics/webp/HunterEye.webp',
+  midas_coin: '/img/tower/relics/webp/MidasCoin.webp',
+  scholar_tome: '/img/tower/relics/webp/ScholarTome.webp',
+  stone_heart: '/img/tower/relics/webp/StoneHeart.webp',
+  war_chest: '/img/tower/relics/webp/WarChest.webp',
+};
+
+function towerRelicArt(id: string): string | null {
+  return TOWER_RELIC_ART[id] ?? null;
+}
+
 function heartPips(hearts: number, maxHearts: number): string {
   const total = Math.max(hearts, maxHearts);
   let out = '';
@@ -2012,7 +2066,11 @@ function heartPips(hearts: number, maxHearts: number): string {
 
 function renderTowerPanel(tower: TowerView): void {
   const meta = loadTowerMeta();
-  const bestFloor = Math.max(tower.bestFloor, meta.bestFloor);
+  const towerMode = normalizeTowerMode(tower.mode);
+  const modeDef = towerModeConfig(towerMode);
+  const fixed = isFixedTowerMode(towerMode);
+  const floorLimit = tower.floorLimit ?? modeDef.floorLimit;
+  const bestFloor = Math.max(tower.bestFloor, towerModeBest(meta, towerMode));
   const hearts = heartPips(tower.hearts, tower.maxHearts);
   const groups = new Map<string, number>();
   for (const unit of tower.enemyBoard) {
@@ -2026,16 +2084,30 @@ function renderTowerPanel(tower: TowerView): void {
     .join('');
   const relicChips = tower.relics.length
     ? tower.relics
-        .map(
-          (relic) =>
-            `<span class="tower-relic-chip" style="--relic-tone:${relic.tone}" title="${escapeHtml(relic.description)}"><i>${relic.glyph}</i>${escapeHtml(relic.name)}</span>`,
-        )
+        .map((relic) => {
+          const art = towerRelicArt(relic.id);
+          return `
+            <span class="tower-relic-chip" style="--relic-tone:${relic.tone}" title="${escapeHtml(relic.description)}">
+              <span class="tower-relic-thumb${art ? ' has-art' : ''}" aria-hidden="true">
+                ${art ? `<img src="${art}" alt="" decoding="async" draggable="false" />` : ''}
+                <i>${relic.glyph}</i>
+              </span>
+              <span class="tower-relic-chip-name">${escapeHtml(relic.name)}</span>
+            </span>`;
+        })
         .join('')
     : '<span class="tower-relic-empty">Пока нет реликвий</span>';
+  const bestLine = fixed
+    ? bestFloor > 0
+      ? `лучший результат · ${Math.min(bestFloor, floorLimit ?? bestFloor)}${floorLimit ? ` / ${floorLimit}` : ''}`
+      : `цель · ${floorLimit} этажей`
+    : bestFloor > 0
+      ? `рекорд · этаж ${bestFloor}`
+      : 'рекорда пока нет';
   playersPanel.innerHTML = `
     <div class="panel-head">
-      <span>Башня</span>
-      <b>этаж ${tower.floor}</b>
+      <span>${fixed ? `Башня · ${escapeHtml(modeDef.name)}` : 'Башня'}</span>
+      <b>этаж ${tower.floor}${floorLimit ? ` / ${floorLimit}` : ''}</b>
     </div>
     <div class="tower-panel">
       <div class="tower-hearts" title="Сердца: ${tower.hearts} из ${tower.maxHearts}">
@@ -2043,8 +2115,8 @@ function renderTowerPanel(tower: TowerView): void {
         <b>${hearts}</b>
       </div>
       <div class="tower-meta-row">
-        <span>${escapeHtml(towerTitle(bestFloor))}</span>
-        <span>${bestFloor > 0 ? `рекорд · этаж ${bestFloor}` : 'рекорда пока нет'}</span>
+        <span>${escapeHtml(fixed ? modeDef.kicker : towerTitle(bestFloor))}</span>
+        <span>${escapeHtml(bestLine)}</span>
       </div>
       <div class="tower-wave${tower.boss ? ' boss' : ''}">
         <div class="tower-wave-top">
@@ -2057,11 +2129,19 @@ function renderTowerPanel(tower: TowerView): void {
       <div class="tower-relic-head"><span>Реликвии</span><b>${tower.relics.length}</b></div>
       <div class="tower-relics">${relicChips}</div>
       <div class="tower-foot">
-        <span>${tower.floorsCleared} пройдено</span>
+        <span>${tower.floorsCleared}${floorLimit ? ` / ${floorLimit}` : ''} пройдено</span>
         <span>${tower.bossesDefeated} боссов</span>
         <span>${meta.tokens} пепла</span>
       </div>
     </div>`;
+
+  for (const img of playersPanel.querySelectorAll<HTMLImageElement>('.tower-relic-thumb img')) {
+    const thumb = img.parentElement;
+    img.addEventListener('error', () => {
+      img.remove();
+      thumb?.classList.remove('has-art');
+    });
+  }
 }
 
 const SYNERGY_ICON_FALLBACK = 'rune';
@@ -2458,26 +2538,46 @@ function openCreateScreen(): void {
 
 function openRulesModal(): void {
   const tower = room?.tower;
+  const towerMode = tower ? normalizeTowerMode(tower.mode) : null;
+  const towerDef = towerMode ? towerModeConfig(towerMode) : null;
+  const towerLimit = tower?.floorLimit ?? towerDef?.floorLimit ?? null;
   uiSound('open');
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="rulesModal">
       <div class="modal rules-modal">
         <h2>${tower ? 'Правила башни' : 'Правила арены'}</h2>
-        <p class="modal-sub">${tower ? 'Бесконечный подъём: волны, сердца и реликвии.' : 'Короткая памятка по текущему матчу.'}</p>
+        <p class="modal-sub">${
+          tower
+            ? towerLimit
+              ? `Фиксированный маршрут на ${towerLimit} этажей: волны, сердца и реликвии.`
+              : 'Бесконечный забег: волны, сердца и реликвии.'
+            : 'Короткая памятка по текущему матчу.'
+        }</p>
         <div class="rules-grid">
           ${
             tower
-              ? `<div class="rule-card">
+              ? `${
+                  towerLimit
+                    ? `<div class="rule-card">
+            <b>Маршрут</b>
+            <p>Пройдите ${towerLimit} этажей. Победа на последнем этаже сразу завершает забег; поражение отнимает сердце и повторяет этаж, а на нуле сердец маршрут провален.</p>
+          </div>`
+                    : `<div class="rule-card">
             <b>Сердца</b>
             <p>У вас три сердца. Победа поднимает на следующий этаж, поражение отнимает сердце и повторяет этаж. На нуле забег завершается.</p>
-          </div>
+          </div>`
+                }
           <div class="rule-card">
             <b>Реликвии</b>
             <p>Каждые три этажа вы выбираете одну из трёх реликвий. Они усиливают весь отряд до конца забега.</p>
           </div>
           <div class="rule-card">
-            <b>Боссы</b>
-            <p>Каждый десятый этаж — босс. За прохождение этажей начисляется опыт профиля, а пепел даётся только за новый рекорд.</p>
+            <b>Награды</b>
+            <p>${
+              towerLimit
+                ? `За полное прохождение раз в сутки выдаётся основная награда — опыт профиля и пепел. Повторное прохождение в тот же день и прогресс без победы приносят уменьшенную награду.`
+                : 'За этажи начисляются опыт и пепел, дополнительный пепел — за новый рекорд и боссов. После дневного лимита награда снижается.'
+            }</p>
           </div>`
               : ''
           }
@@ -2535,7 +2635,7 @@ function openSurrenderModal(): void {
         <h2>${tower ? 'Завершить забег?' : 'Сдаться?'}</h2>
         <p class="modal-sub">${
           tower
-            ? `Забег закончится на этаже ${tower.floor}. Награды за пройденные этажи сохранятся, но вернуться к этому забегу нельзя.`
+            ? `Забег закончится на этаже ${tower.floor}${tower.floorLimit ? ` из ${tower.floorLimit}` : ''}. Награды за пройденные этажи сохранятся, но вернуться к этому забегу нельзя.`
             : 'Вы сразу выбудете из матча. Текущее место будет зафиксировано, вернуться в этот бой нельзя.'
         }</p>
         <div class="modal-actions">
@@ -2946,7 +3046,7 @@ function openGameSettingsModal(): void {
               <div class="settings-meta">
                 <div class="setting-tile"><span>Сервер</span><b id="settingsConnection">${connectionBadge.textContent ?? 'Соединение...'}</b></div>
                 <div class="setting-tile"><span>Доска</span><b>${escapeHtml(currentMapName)}</b></div>
-                <div class="setting-tile"><span>Версия</span><b>0.4.1</b></div>
+                <div class="setting-tile"><span>Версия</span><b>0.5.0</b></div>
               </div>
             </section>
             <section class="settings-column">
@@ -3009,21 +3109,27 @@ function startQuickMatch(options: { maxPlayers?: number; preset?: 'tower' } = {}
   gameOverShown = false;
   towerOverShown = false;
   surrenderPending = false;
+  pendingTowerRestart = null;
+  pendingTowerModesModal = false;
   net.send({ type: 'quick_play', maxPlayers: options.maxPlayers, preset: options.preset, ownedBots: ownedBotIds() });
 }
 
-function startTowerRun(): void {
+function startTowerRun(mode: TowerMode = 'endless'): void {
   if (!requireOnline()) return;
   syncName();
   gameOverShown = false;
   towerOverShown = false;
   surrenderPending = false;
   relicModalKey = '';
+  pendingTowerRestart = null;
+  pendingTowerModesModal = false;
+  const towerMode = normalizeTowerMode(mode);
   const meta = loadTowerMeta();
   net.send({
     type: 'quick_play',
     preset: 'tower',
-    towerBestFloor: meta.bestFloor,
+    towerMode,
+    towerBestFloor: towerModeBest(meta, towerMode),
     towerUpgrades: getTowerUpgrades(),
   });
 }
@@ -3664,10 +3770,19 @@ function openStorePreview(itemId: string, mode: StoreMode, active: ShopCategoryI
   }
 }
 
+function towerRunWord(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'забег';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return 'забега';
+  return 'забегов';
+}
+
 function openModesModal(): void {
   uiSound('open');
   const towerMeta = loadTowerMeta();
-  const towerBest = towerMeta.bestFloor > 0 ? `Рекорд: этаж ${towerMeta.bestFloor}` : 'Первый забег';
+  const towerBestFloor = towerModeBest(towerMeta, 'endless');
+  const towerBest = towerBestFloor > 0 ? `Рекорд: этаж ${towerBestFloor}` : 'Первый забег';
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="modesModal">
       <div class="modal mode-modal">
@@ -3693,16 +3808,16 @@ function openModesModal(): void {
           <button class="mode-card mode-card-tower" type="button" data-match-mode="tower">
             <span class="mode-icon" aria-hidden="true"><span class="orb-glyph tower"></span></span>
             <b>Башня</b>
-            <small>Бесконечные этажи: волны, боссы, реликвии и три сердца. Рекорд ${towerMeta.bestFloor > 0 ? `— этаж ${towerMeta.bestFloor}` : 'ещё впереди'}.</small>
+            <small>Маршруты на 10, 15 и 20 этажей или бесконечный забег.</small>
             <span class="mode-tag">${escapeHtml(towerBest)}</span>
           </button>
         </div>
         <div class="tower-meta-line">
-          <span>${escapeHtml(towerTitle(towerMeta.bestFloor))}</span>
+          <span>${escapeHtml(towerTitle(towerBestFloor))}</span>
           <i>·</i>
           <span>${towerMeta.tokens} пепла</span>
           <i>·</i>
-          <span>${towerMeta.runs} ${towerMeta.runs === 1 ? 'забег' : 'забегов'}</span>
+          <span>${towerMeta.runs} ${towerRunWord(towerMeta.runs)}</span>
         </div>
       </div>
     </div>`;
@@ -3717,10 +3832,223 @@ function openModesModal(): void {
     const card = target.closest('[data-match-mode]') as HTMLElement | null;
     const mode = card?.dataset.matchMode;
     if (!mode) return;
+    if (mode === 'tower') {
+      openTowerModesModal();
+      return;
+    }
     closeModal();
     if (mode === 'quick6') startQuickMatch({ maxPlayers: 6 });
     else if (mode === 'quick8') startQuickMatch({ maxPlayers: 8 });
-    else startTowerRun();
+  });
+}
+
+interface TowerConfettiParticle {
+  x: number;
+  y: number;
+  s: number;
+  o: number;
+  dx: number;
+  dy: number;
+  dur: number;
+  d: number;
+}
+
+function buildTowerConfetti(): TowerConfettiParticle[] {
+  const dots: TowerConfettiParticle[] = [];
+  let seed = 20261225;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  // Dots start hidden under the CTA button and fly outward from its edges.
+  const addDot = (x: number, y: number, dirX: number, dirY: number) => {
+    const len = Math.hypot(dirX, dirY) || 1;
+    const speed = 9 + rnd() * 13;
+    const dur = +(1.4 + rnd() * 1.2).toFixed(2);
+    dots.push({
+      x: +x.toFixed(1),
+      y: +y.toFixed(1),
+      s: +(4.5 + rnd() * 6).toFixed(1),
+      o: +(0.12 + rnd() * 0.88).toFixed(2),
+      dx: +((dirX / len) * speed).toFixed(1),
+      dy: +((dirY / len) * speed).toFixed(1),
+      dur,
+      d: 0,
+    });
+  };
+  // Density is proportional to each edge length (button is wide and short).
+  const topCount = 30;
+  for (let i = 0; i < topCount; i++) {
+    addDot(5 + ((i + 0.5) / topCount) * 90 + (rnd() - 0.5) * 3, 8 + rnd() * 10, (rnd() - 0.5) * 0.7, -1);
+  }
+  const bottomCount = 30;
+  for (let i = 0; i < bottomCount; i++) {
+    addDot(5 + ((i + 0.5) / bottomCount) * 90 + (rnd() - 0.5) * 3, 82 + rnd() * 10, (rnd() - 0.5) * 0.7, 1);
+  }
+  const sideCount = 5;
+  for (let i = 0; i < sideCount; i++) {
+    const y = 22 + ((i + 0.5) / sideCount) * 56 + (rnd() - 0.5) * 4;
+    addDot(3 + rnd() * 4, y, -1, (rnd() - 0.5) * 0.7);
+    addDot(93 + rnd() * 4, y + (rnd() - 0.5) * 4, 1, (rnd() - 0.5) * 0.7);
+  }
+  addDot(4 + rnd() * 3, 12 + rnd() * 5, -0.75, -0.75);
+  addDot(93 + rnd() * 3, 12 + rnd() * 5, 0.75, -0.75);
+  addDot(4 + rnd() * 3, 83 + rnd() * 5, -0.75, 0.75);
+  addDot(93 + rnd() * 3, 83 + rnd() * 5, 0.75, 0.75);
+  // Shuffle, then spread phases evenly so every side burns continuously.
+  for (let i = dots.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [dots[i], dots[j]] = [dots[j], dots[i]];
+  }
+  dots.forEach((p, i) => {
+    const phase = (i / dots.length + (rnd() * 0.4) / dots.length) % 1;
+    p.d = +(-(phase * p.dur)).toFixed(2);
+  });
+  return dots;
+}
+
+const TOWER_CONFETTI = buildTowerConfetti();
+
+function towerConfettiMarkup(): string {
+  return `<span class="tm-confetti" aria-hidden="true">${TOWER_CONFETTI.map(
+    (p) =>
+      `<i style="--x:${p.x}%;--y:${p.y}%;--s:${p.s}px;--o:${p.o};--dx:${p.dx}px;--dy:${p.dy}px;--dur:${p.dur}s;--d:${p.d}s"></i>`,
+  ).join('')}</span>`;
+}
+
+function towerModeCardMarkup(
+  def: TowerModeDef,
+  meta: ReturnType<typeof loadTowerMeta>,
+  recommended = false,
+): string {
+  const fixed = isFixedTowerMode(def.id);
+  const best = towerModeBest(meta, def.id);
+  const clears = towerModeClears(meta, def.id);
+
+  if (!fixed) {
+    const xpLeft = towerDailyXpLeft(meta);
+    const ashLeft = towerDailyAshLeft(meta);
+    return `
+      <button class="tower-mode-card is-endless" type="button" data-tower-mode="${def.id}" style="--mode-tone:${def.tone}">
+        <span class="tm-top">
+          <span class="tm-icon" aria-hidden="true">${def.glyph}</span>
+          <span class="tm-title-wrap">
+            <b class="tm-title">${escapeHtml(def.name)}</b>
+            <small class="tm-tagline">${escapeHtml(def.audience)}</small>
+          </span>
+        </span>
+        <span class="tm-endless-stats">
+          <span class="tm-stat" title="Титул за рекорд бесконечного забега">
+            <small>Титул</small>
+            <b>${escapeHtml(towerTitle(best))}</b>
+          </span>
+          <span class="tm-stat" title="После исчерпания дневного лимита награда за забег снижается до 35%">
+            <small>Остаток лимита</small>
+            <b>${xpLeft} XP · ${ashLeft} <i aria-hidden="true">◈</i></b>
+          </span>
+        </span>
+        <span class="tm-cta-wrap">${towerConfettiMarkup()}<span class="tm-cta">${best > 0 ? 'Продолжить забег' : 'Начать забег'}</span></span>
+      </button>`;
+  }
+
+  const daily = def.daily ?? { xp: 0, ash: 0 };
+  const repeat = def.repeat ?? { xp: 0, ash: 0 };
+  const mainAvailable = towerDailyMainAvailable(meta, def.id);
+  const limit = def.floorLimit ?? 0;
+  const cleared = limit > 0 && best >= limit;
+  const percent = limit > 0 ? Math.round((Math.min(best, limit) / limit) * 100) : 0;
+  const clearLabel =
+    clears === 1 ? '1 победа' : clears >= 2 && clears <= 4 ? `${clears} победы` : `${clears} побед`;
+  const progressLabel = cleared ? 'Пройден' : best > 0 ? 'Рекорд' : 'Статус';
+  const progressValue = cleared ? clearLabel : best > 0 ? `${best} / ${limit}` : 'Не пройден';
+  return `
+    <button class="tower-mode-card${mainAvailable ? '' : ' is-claimed'}${recommended ? ' is-recommended' : ''}" type="button" data-tower-mode="${def.id}" aria-label="${escapeHtml(def.name)} — ${escapeHtml(def.audience)}" style="--mode-tone:${def.tone}">
+      <span class="tm-top">
+        <span class="tm-icon" aria-hidden="true">${def.glyph}</span>
+        <span class="tm-title-wrap">
+          <b class="tm-title">этажей</b>
+        </span>
+        <span class="tm-flags">
+          <span class="tm-badge">${escapeHtml(def.badge)}</span>
+          ${recommended ? '<span class="tm-recommend">Рекомендуем</span>' : ''}
+        </span>
+      </span>
+      <span class="tm-reward-box">
+        <span class="tm-reward-main">
+          <b class="tm-reward-ash" title="Пепел — валюта магазина башни">+${daily.ash}<i aria-hidden="true">◈</i><span>пепла</span></b>
+          <b class="tm-reward-xp" title="Опыт профиля">+${daily.xp} XP</b>
+        </span>
+        <span class="tm-status ${mainAvailable ? 'is-ready' : 'is-done'}" title="${mainAvailable ? 'Основная награда за полное прохождение — раз в сутки' : 'Основная награда обновится завтра'}">${mainAvailable ? 'Доступно' : 'Получено'}</span>
+        <small class="tm-repeat" title="Награда за повторное прохождение или прогресс">Повторно: <b>+${repeat.ash} <i class="tm-repeat-ash" aria-hidden="true">◈</i></b> <b>+${repeat.xp} XP</b></small>
+      </span>
+      <span class="tm-progress">
+        <span class="tm-progress-copy">
+          <span>${progressLabel}</span>
+          <b>${progressValue}</b>
+        </span>
+        <span class="tm-progress-bar" aria-hidden="true"><i style="width:${percent}%"></i></span>
+      </span>
+      <span class="tm-cta-wrap">${towerConfettiMarkup()}<span class="tm-cta">${mainAvailable ? 'Начать забег' : 'Повторить забег'} <span class="tm-cta-arrow" aria-hidden="true">→</span></span></span>
+    </button>`;
+}
+
+function openTowerModesModal(): void {
+  uiSound('open');
+  const meta = loadTowerMeta();
+  const fixedModes = TOWER_MODES.filter((mode) => isFixedTowerMode(mode.id));
+  const endless = towerModeConfig('endless');
+  const bestEndless = towerModeBest(meta, 'endless');
+  // Suggest the next fixed route the player has not conquered yet.
+  const recommendedMode =
+    fixedModes.find((def) => {
+      const limit = def.floorLimit ?? 0;
+      return limit > 0 && towerModeBest(meta, def.id) < limit;
+    })?.id ?? null;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="towerModesModal">
+      <div class="modal tower-modes-modal">
+        <header class="modal-head tower-modes-head">
+          <div class="tower-modes-title">
+            <button class="tower-modes-back" id="towerModesBack" type="button" aria-label="Назад к режимам" title="Назад к режимам">←</button>
+            <div>
+              <span class="tower-modes-kicker">Башня</span>
+              <h2>Режим забега</h2>
+            </div>
+          </div>
+          <button class="menu-orb tiny" id="closeTowerModes" type="button" aria-label="Закрыть" title="Закрыть">
+            <span class="orb-glyph close" aria-hidden="true"></span>
+          </button>
+        </header>
+        <div class="tower-modes-summary">
+          <span title="Пепел — валюта магазина башни"><i aria-hidden="true">◈</i>${meta.tokens.toLocaleString('ru-RU')} пепла</span>
+          <span title="Всего забегов в башне"><i aria-hidden="true">♜</i>${meta.runs} ${towerRunWord(meta.runs)}</span>
+          <span title="Рекорд бесконечного забега"><i aria-hidden="true">∞</i>рекорд · ${bestEndless > 0 ? `этаж ${bestEndless}` : '—'}</span>
+        </div>
+        <div class="tower-modes-section-head">
+          <span>Маршруты</span>
+          <small>главная награда — раз в сутки</small>
+        </div>
+        <div class="tower-modes-grid">
+          ${fixedModes.map((def) => towerModeCardMarkup(def, meta, def.id === recommendedMode)).join('')}
+        </div>
+        ${towerModeCardMarkup(endless, meta)}
+      </div>
+    </div>`;
+
+  byId('towerModesBack').addEventListener('click', () => openModesModal());
+  byId('closeTowerModes').addEventListener('click', closeModal);
+  byId('towerModesModal').addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    if (target.id === 'towerModesModal') {
+      closeModal();
+      return;
+    }
+    const card = target.closest('[data-tower-mode]') as HTMLElement | null;
+    if (!card?.dataset.towerMode) return;
+    uiSound('tap');
+    const mode = normalizeTowerMode(card.dataset.towerMode);
+    closeModal();
+    startTowerRun(mode);
   });
 }
 
@@ -3741,19 +4069,33 @@ function openTowerRelicModal(tower: TowerView): void {
         <p class="modal-sub">Реликвия действует до конца забега. Следующий выбор — через ${TOWER_RELIC_EVERY} этажа.</p>
         <div class="relic-grid">
           ${relics
-            .map(
-              (relic: TowerRelicView) => `
+            .map((relic: TowerRelicView) => {
+              const art = towerRelicArt(relic.id);
+              return `
                 <button class="relic-card" type="button" data-relic-id="${escapeHtml(relic.id)}" style="--relic-tone:${relic.tone}">
-                  <span class="relic-glyph" aria-hidden="true">${relic.glyph}</span>
-                  <b>${escapeHtml(relic.name)}</b>
-                  <small>${escapeHtml(relic.description)}</small>
-                  <span class="relic-take">Взять</span>
-                </button>`,
-            )
+                  <span class="relic-card-art${art ? ' has-art' : ''}" aria-hidden="true">
+                    ${art ? `<img class="relic-art-img" src="${art}" alt="" decoding="async" draggable="false" />` : ''}
+                    <span class="relic-glyph">${relic.glyph}</span>
+                  </span>
+                  <span class="relic-card-body">
+                    <b>${escapeHtml(relic.name)}</b>
+                    <small>${escapeHtml(relic.description)}</small>
+                    <span class="relic-take"><span>Взять</span><i aria-hidden="true">→</i></span>
+                  </span>
+                </button>`;
+            })
             .join('')}
         </div>
       </div>
     </div>`;
+
+  for (const img of modalRoot.querySelectorAll<HTMLImageElement>('.relic-art-img')) {
+    const art = img.closest<HTMLElement>('.relic-card-art');
+    img.addEventListener('error', () => {
+      img.remove();
+      art?.classList.remove('has-art');
+    });
+  }
 
   byId('towerRelicModal').addEventListener('click', (event) => {
     const card = (event.target as HTMLElement).closest('[data-relic-id]') as HTMLElement | null;
@@ -3768,6 +4110,10 @@ function showTowerOver(summary: TowerRunSummary): void {
   if (towerOverShown) return;
   towerOverShown = true;
   uiSound('open');
+  const mode = normalizeTowerMode(summary.mode);
+  const modeDef = towerModeConfig(mode);
+  const isFixed = isFixedTowerMode(mode);
+  const victory = Boolean(summary.victory) || summary.reason === 'victory';
   const award = awardTowerRun(summary);
   net.setProfileLevel(levelForXp(playerXp()));
   syncProgressUI();
@@ -3783,43 +4129,130 @@ function showTowerOver(summary: TowerRunSummary): void {
   const minutes = Math.floor(summary.durationSeconds / 60);
   const seconds = summary.durationSeconds % 60;
   const duration = `${minutes}:${String(seconds).padStart(2, '0')}`;
+  const floorLimit = summary.floorLimit ?? modeDef.floorLimit;
+  const clearRatio = floorLimit ? Math.min(1, summary.floorsCleared / floorLimit) : 0;
+  const grade = isFixed
+    ? victory
+      ? 'S'
+      : clearRatio >= 0.75
+        ? 'A'
+        : clearRatio >= 0.45
+          ? 'B'
+          : 'C'
+    : summary.floorsCleared >= 20
+      ? 'S'
+      : summary.floorsCleared >= 12
+        ? 'A'
+        : summary.floorsCleared >= 6
+          ? 'B'
+          : 'C';
+
+  const kicker = victory
+    ? 'Маршрут башни пройден'
+    : summary.reason === 'surrender'
+      ? 'Забег прерван'
+      : isFixed
+        ? 'Маршрут не покорён'
+        : 'Башня поглотила отряд';
+  const headline = victory
+    ? `${modeDef.name} покорены!`
+    : summary.newBest
+      ? 'Новый рекорд!'
+      : isFixed
+        ? `${summary.floorsCleared} из ${floorLimit} этажей`
+        : `Этаж ${summary.floor}`;
+  const story = victory
+    ? `Все ${summary.floorsCleared} этажей пройдены за ${duration}. Отряд вырвался из башни с добычей.`
+    : summary.reason === 'surrender'
+      ? isFixed
+        ? `Вы остановились на этаже ${summary.floor}. Пройдено ${summary.floorsCleared} из ${floorLimit}, сердец осталось ${summary.heartsLeft}.`
+        : `Вы остановились на этаже ${summary.floor}. Пройдено ${summary.floorsCleared}, сердец осталось ${summary.heartsLeft}.`
+      : isFixed
+        ? `Пройдено ${summary.floorsCleared} из ${floorLimit} этажей за ${duration}. Сердца закончились — маршрут можно попробовать снова.`
+        : `Пройдено ${summary.floorsCleared} этажей за ${duration}. Сердца закончились — башня ждёт следующего.`;
+
   const badgeList = [
-    summary.newBest ? { label: 'Новый рекорд', tone: 'gold', glyph: '♛' } : null,
+    victory ? { label: isFixed ? 'Маршрут покорён' : 'Победа', tone: 'gold', glyph: '✓' } : null,
+    summary.newBest && !victory ? { label: 'Новый рекорд', tone: 'gold', glyph: '♛' } : null,
+    award.mainReward ? { label: 'Основная награда дня', tone: 'gold', glyph: '★' } : null,
+    award.repeatReward ? { label: 'Повторная награда', tone: 'silver', glyph: '↻' } : null,
+    award.progressReward ? { label: 'Награда за прогресс', tone: 'silver', glyph: '◈' } : null,
     summary.bossesDefeated > 0
       ? { label: `${summary.bossesDefeated} ${summary.bossesDefeated === 1 ? 'босс' : 'боссов'}`, tone: 'damage', glyph: '☠' }
       : null,
-    summary.floorsCleared >= 10 ? { label: 'Десятый этаж', tone: 'silver', glyph: '✦' } : null,
+    summary.floorsCleared >= 10 && !isFixed ? { label: 'Десятый этаж', tone: 'silver', glyph: '✦' } : null,
     summary.reason === 'surrender' ? { label: 'Добровольный выход', tone: 'iron', glyph: '✕' } : null,
     award.capped ? { label: 'Дневной лимит опыта', tone: 'iron', glyph: '◷' } : null,
     award.ashCapped ? { label: 'Дневной лимит пепла', tone: 'iron', glyph: '◈' } : null,
     award.alreadyClaimed ? { label: 'Награда уже получена', tone: 'iron', glyph: '✓' } : null,
   ].filter((badge): badge is { label: string; tone: string; glyph: string } => Boolean(badge));
 
+  let rewardHeadline: string;
+  let rewardDetail: string;
+  if (award.alreadyClaimed) {
+    rewardHeadline = 'Награда получена ранее';
+    rewardDetail = isFixed
+      ? `Этот забег уже учтён · маршрут «${modeDef.name}»`
+      : `Этот забег уже учтён · дневной лимит ${TOWER_DAILY_XP_CAP} XP`;
+  } else if (!isFixed) {
+    rewardHeadline = `+${award.xp} XP${award.tokens > 0 ? ` · +${award.tokens} ◈ пепла` : ''}`;
+    const parts: string[] = [];
+    if ((summary.tokensBase ?? 0) > 0) parts.push(`за забег +${summary.tokensBase}`);
+    if ((summary.tokensRecord ?? 0) > 0) parts.push(`рекорд +${summary.tokensRecord}`);
+    if ((summary.tokensBoss ?? 0) > 0) parts.push(`боссы +${summary.tokensBoss}`);
+    const ashLine =
+      parts.length > 0
+        ? `Пепел: ${parts.join(' · ')}${award.ashCapped ? ` (дневной лимит, начислено +${award.tokens})` : ''}`
+        : award.tokens > 0
+          ? `Пепел начислен за забег +${award.tokens}`
+          : 'Пепел не начислен';
+    const xpLine =
+      award.rawXp > award.xp
+        ? `дневной лимит XP почти исчерпан (осталось ${dailyLeft})`
+        : `ур. ${level}${leveledUp ? ` (был ${levelBefore})` : ''} · лимит XP ${TOWER_DAILY_XP_CAP}/день`;
+    rewardDetail = `${ashLine} · ${xpLine}`;
+  } else if (victory) {
+    rewardHeadline = `+${award.xp} XP · +${award.tokens} ◈ пепла`;
+    if (award.mainReward && modeDef.daily && modeDef.repeat) {
+      rewardDetail = `Основная награда маршрута «${modeDef.name}» · повторно сегодня: +${modeDef.repeat.xp} XP и +${modeDef.repeat.ash} ◈`;
+    } else if (award.repeatReward && modeDef.repeat) {
+      rewardDetail = 'Основная награда уже получена сегодня · уменьшенная награда за повторное прохождение';
+    } else {
+      rewardDetail = `Награда за прохождение маршрута «${modeDef.name}»`;
+    }
+  } else {
+    const progressHeadline =
+      award.xp > 0 || award.tokens > 0
+        ? `+${award.xp} XP · +${award.tokens} ◈ пепла`
+        : 'Награда не начислена';
+    rewardHeadline = progressHeadline;
+    const dailyDef = modeDef.daily;
+    rewardDetail = dailyDef
+      ? `Награда за прогресс: ${summary.floorsCleared} из ${floorLimit} этажей · за полное прохождение — до +${dailyDef.xp} XP и +${dailyDef.ash} ◈ раз в день`
+      : `Пройдено ${summary.floorsCleared} из ${floorLimit} этажей`;
+  }
+
   modalRoot.innerHTML = `
     <div class="modal-backdrop" id="towerOverModal">
-      <div class="modal game-over-modal tower-over-modal">
+      <div class="modal game-over-modal tower-over-modal${victory ? ' is-victory' : ''}">
         <header class="go-head">
-          <div class="go-emblem" data-tier="${summary.newBest ? 'gold' : 'iron'}">
-            <span>${summary.floor}</span>
-            <small>этаж</small>
+          <div class="go-emblem" data-tier="${victory || summary.newBest ? 'gold' : 'iron'}">
+            <span>${victory ? '✓' : summary.floor}</span>
+            <small>${victory ? 'победа' : 'этаж'}</small>
           </div>
           <div class="go-head-copy">
-            <span class="go-kicker">${summary.reason === 'surrender' ? 'Забег прерван' : 'Башня поглотила отряд'}</span>
-            <h2>${summary.newBest ? 'Новый рекорд!' : `Этаж ${summary.floor}`}</h2>
-            <p>${
-              summary.reason === 'surrender'
-                ? `Вы остановились на этаже ${summary.floor}. Пройдено ${summary.floorsCleared}, сердец осталось ${summary.heartsLeft}.`
-                : `Пройдено ${summary.floorsCleared} этажей за ${duration}. Сердца закончились — башня ждёт следующего.`
-            }</p>
+            <span class="go-kicker">${kicker}</span>
+            <h2>${escapeHtml(headline)}</h2>
+            <p>${escapeHtml(story)}</p>
           </div>
-          <div class="go-grade" data-grade="${summary.floorsCleared >= 20 ? 'S' : summary.floorsCleared >= 12 ? 'A' : summary.floorsCleared >= 6 ? 'B' : 'C'}">
-            <b>${summary.floorsCleared}</b>
-            <span>этажей</span>
-            <i>${summary.bossesDefeated} боссов</i>
+          <div class="go-grade" data-grade="${grade}">
+            <b>${isFixed ? grade : summary.floorsCleared}</b>
+            <span>${isFixed ? (victory ? 'маршрут' : 'прогресс') : 'этажей'}</span>
+            <i>${isFixed ? `${summary.floorsCleared}/${floorLimit}` : `${summary.bossesDefeated} боссов`}</i>
           </div>
         </header>
         <div class="go-summary">
-          <div class="go-stat tone-round"><span class="go-stat-glyph" aria-hidden="true">◈</span><div><b>${summary.floor}</b><small>этаж</small></div></div>
+          <div class="go-stat tone-round"><span class="go-stat-glyph" aria-hidden="true">◈</span><div><b>${floorLimit ? `${summary.floorsCleared}/${floorLimit}` : summary.floor}</b><small>${floorLimit ? 'этажей пройдено' : 'этаж'}</small></div></div>
           <div class="go-stat tone-gold"><span class="go-stat-glyph" aria-hidden="true">♛</span><div><b>${summary.bestFloor}</b><small>прежний рекорд</small></div></div>
           <div class="go-stat tone-damage"><span class="go-stat-glyph" aria-hidden="true">☠</span><div><b>${summary.bossesDefeated}</b><small>боссов</small></div></div>
           <div class="go-stat tone-heal"><span class="go-stat-glyph" aria-hidden="true">♥</span><div><b>${summary.heartsLeft}</b><small>сердец</small></div></div>
@@ -3837,32 +4270,13 @@ function showTowerOver(summary: TowerRunSummary): void {
           <div class="go-xp" style="--rank-tone:${rank.tone}">
             <div class="go-xp-copy">
               <span>Опыт профиля <em class="go-xp-rank">${rank.id} · ${rank.name}</em></span>
-              <b>${
-                award.alreadyClaimed
-                  ? 'Награда получена ранее'
-                  : `+${award.xp} XP${award.tokens > 0 ? ` · +${award.tokens} ◈ пепла` : ''}`
-              }</b>
-              <small>${
-                award.alreadyClaimed
-                  ? `Этот забег уже учтён · дневной лимит ${TOWER_DAILY_XP_CAP} XP`
-                  : (() => {
-                      const parts: string[] = [];
-                      if ((summary.tokensBase ?? 0) > 0) parts.push(`за забег +${summary.tokensBase}`);
-                      if ((summary.tokensRecord ?? 0) > 0) parts.push(`рекорд +${summary.tokensRecord}`);
-                      if ((summary.tokensBoss ?? 0) > 0) parts.push(`боссы +${summary.tokensBoss}`);
-                      const ashLine = parts.length > 0
-                        ? `Пепел: ${parts.join(' · ')}${award.ashCapped ? ` (дневной лимит, начислено +${award.tokens})` : ''}`
-                        : (award.tokens > 0 ? `Пепел начислен за забег +${award.tokens}` : 'Пепел не начислен');
-                      const xpLine = award.rawXp > award.xp
-                        ? `дневной лимит XP почти исчерпан (осталось ${dailyLeft})`
-                        : `ур. ${level}${leveledUp ? ` (был ${levelBefore})` : ''} · лимит XP ${TOWER_DAILY_XP_CAP}/день`;
-                      return `${ashLine} · ${xpLine}`;
-                    })()
-              }</small>
+              <b>${escapeHtml(rewardHeadline)}</b>
+              <small>${escapeHtml(rewardDetail)}</small>
             </div>
             <div class="go-xp-track" aria-hidden="true"><i style="width:${percent}%"></i></div>
           </div>
           <button class="btn" id="towerOverMenu" type="button">В меню</button>
+          <button class="btn" id="towerOverModes" type="button">Режимы</button>
           <button class="btn btn-primary" id="towerOverAgain" type="button">Ещё забег</button>
         </footer>
       </div>
@@ -3870,13 +4284,21 @@ function showTowerOver(summary: TowerRunSummary): void {
 
   byId('towerOverMenu').addEventListener('click', () => {
     closeModal();
-    pendingTowerRestart = false;
+    pendingTowerRestart = null;
+    pendingTowerModesModal = false;
     net.send({ type: 'leave_lobby' });
     resetToMenu();
   });
+  byId('towerOverModes').addEventListener('click', () => {
+    closeModal();
+    pendingTowerRestart = null;
+    pendingTowerModesModal = true;
+    net.send({ type: 'leave_lobby' });
+  });
   byId('towerOverAgain').addEventListener('click', () => {
     closeModal();
-    pendingTowerRestart = true;
+    pendingTowerModesModal = false;
+    pendingTowerRestart = mode;
     net.send({ type: 'leave_lobby' });
   });
 }

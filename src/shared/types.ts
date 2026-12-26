@@ -1,4 +1,4 @@
-import type { TowerRunSummary, TowerView } from './tower';
+import type { TowerMode, TowerRunSummary, TowerView } from './tower';
 
 export type Race = 'human' | 'undead' | 'mech' | 'beast' | 'demon' | 'elf';
 export type UnitClass = 'warrior' | 'mage' | 'hunter' | 'assassin';
@@ -275,7 +275,7 @@ export type ClientMessage =
   | { type: 'list_lobbies' }
   | { type: 'create_lobby'; name: string; settings: Partial<LobbySettings>; ownedBots?: string[] }
   | { type: 'join_lobby'; code: string }
-  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerBestFloor?: number; towerUpgrades?: Record<string, number>; ownedBots?: string[] }
+  | { type: 'quick_play'; maxPlayers?: number; preset?: 'tower'; towerMode?: TowerMode; towerBestFloor?: number; towerUpgrades?: Record<string, number>; ownedBots?: string[] }
   | { type: 'tower_choose_relic'; relicId: string }
   | { type: 'leave_lobby' }
   | { type: 'ready'; ready: boolean }
