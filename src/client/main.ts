@@ -511,6 +511,7 @@ let menuBackdrop: MenuBackdrop | null = null;
 const matchLoader = byId('matchLoader');
 const loadRoster = byId('loadRoster');
 const loadCaption = byId('loadCaption');
+const loadDifficulty = byId('loadDifficulty');
 const loadBar = byId('loadBar');
 
 const storedName = localStorage.getItem('afterchess.name') ?? '';
@@ -1182,16 +1183,29 @@ function shuffle<T>(list: T[]): T[] {
   return list;
 }
 
-function loadCardMarkup(player: RoomView['players'][number], isSelf: boolean): string {
+const TOWER_LOADING_ART: Record<TowerMode, string> = {
+  fixed10: '/img/tower/loading/webp/TowerLoadingEasy.webp',
+  fixed15: '/img/tower/loading/webp/TowerLoadingMedium.webp',
+  fixed20: '/img/tower/loading/webp/TowerLoadingHard.webp',
+  endless: '/img/tower/loading/webp/TowerLoadingEndless.webp',
+};
+
+function loadCardMarkup(
+  player: RoomView['players'][number],
+  isSelf: boolean,
+  towerMode: TowerMode | null = null,
+): string {
   const rank = playerRankFor(player, isSelf);
   const name = escapeHtml(player.name);
   const level = player.isBot ? `Бот · ур. ${player.level}` : `Уровень ${player.level}`;
-  const portrait = isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null;
+  const towerArt = isSelf && towerMode ? TOWER_LOADING_ART[towerMode] : null;
+  const portrait = towerArt ?? (isSelf ? storedAvatarPhoto() : player.isBot ? portraitFor(player.name) : null);
+  const tone = isSelf && towerMode ? towerModeConfig(towerMode).tone : rank.tone;
   const art = portrait
-    ? `<img class="load-card-portrait" src="${portrait}" alt="" decoding="async" />`
+    ? `<img class="load-card-portrait${towerArt ? ' is-tower-art' : ''}" src="${portrait}" alt="" decoding="async" />`
     : `<img class="load-card-rank" src="${rank.image}" alt="" draggable="false" />`;
   return `
-    <article class="load-card${isSelf ? ' is-self' : ''}" style="--tone:${rank.tone};--rank-tone:${rank.tone}">
+    <article class="load-card${isSelf ? ' is-self' : ''}" style="--tone:${tone};--rank-tone:${rank.tone}">
       <div class="load-card-art${portrait ? ' has-portrait' : ''}" aria-hidden="true">
         ${art}
         <span class="load-card-hero">${name}</span>
@@ -1229,8 +1243,12 @@ function renderMatchRoster(): void {
   matchLoader.setAttribute('aria-label', isTower ? 'Загрузка испытания башни' : 'Загрузка матча');
   if (isTower) {
     const self = room.players.find((player) => player.id === selfId) ?? room.players[0];
+    const mode = normalizeTowerMode(room.tower?.mode);
+    const modeDef = towerModeConfig(mode);
+    loadCaption.style.setProperty('--mode-tone', modeDef.tone);
+    loadDifficulty.textContent = mode === 'endless' ? modeDef.name : modeDef.badge;
     loadRoster.style.removeProperty('--cols');
-    loadRoster.innerHTML = self ? loadCardMarkup(self, true) : '';
+    loadRoster.innerHTML = self ? loadCardMarkup(self, true, mode) : '';
     revealLoadedPortraits();
     return;
   }

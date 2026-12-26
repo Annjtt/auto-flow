@@ -6879,13 +6879,15 @@ body.is-match-loading .menu-darken { opacity: 0.38; }
 body.is-match-loading .menu-scanlines { opacity: 0.16; }
 
 .load-stage {
+  --load-stage-pt: clamp(4px, 1.6vh, 18px);
+  --load-stage-pb: clamp(10px, 3vh, 34px);
   position: relative;
   z-index: 1;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   place-items: center;
-  padding: clamp(4px, 1.6vh, 18px) 0 clamp(10px, 3vh, 34px);
+  padding: var(--load-stage-pt) 0 var(--load-stage-pb);
 }
 
 .match-loader.is-tower .load-stage {
@@ -6925,12 +6927,19 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
 
 .load-caption {
   position: absolute;
-  top: calc(50% - var(--load-card-h, 420px) / 2 - clamp(10px, 2vh, 22px));
+  top: calc(
+    50% - var(--load-card-h, 420px) / 2 - clamp(10px, 2vh, 22px) -
+      (var(--load-stage-pb) - var(--load-stage-pt)) * 0.5
+  );
   left: 50%;
   z-index: 2;
   transform: translate(-50%, -100%);
   width: max-content;
   max-width: 90vw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(4px, 0.9vh, 9px);
   font-family: var(--heading);
   font-size: clamp(17px, 3vh, 28px);
   font-weight: 700;
@@ -6941,6 +6950,30 @@ body.is-match-loading .menu-scanlines { opacity: 0.16; }
   text-shadow:
     0 2px 18px rgba(0, 0, 0, 0.85),
     0 0 26px rgba(255, 180, 94, 0.28);
+}
+
+.load-caption-title {
+  display: block;
+  font-family: var(--heading);
+  font-weight: 700;
+  line-height: 1.08;
+}
+
+.load-caption-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 11px;
+  border: 1px solid color-mix(in srgb, var(--mode-tone, #ffb45e) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mode-tone, #ffb45e) 14%, rgba(4, 7, 12, 0.82));
+  color: color-mix(in srgb, var(--mode-tone, #ffb45e) 82%, white);
+  font-family: var(--body);
+  font-size: clamp(10px, 1.55vh, 13px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.78);
 }
 
 .load-caption[hidden] {

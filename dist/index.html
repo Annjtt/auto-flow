@@ -24,12 +24,12 @@
     <link rel="preload" href="/img/win.png" as="image" />
     <link rel="preload" href="/img/loss.png" as="image" />
     <link rel="preload" href="/img/effects/loading.gif" as="image" />
-    <script type="module" crossorigin src="/assets/game-BhpBMQXX.js"></script>
+    <script type="module" crossorigin src="/assets/game-DlscQG0n.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/pointLight-DtMIqn9f.js">
     <link rel="modulepreload" crossorigin href="/assets/tuning-D-oEO9Dt.js">
     <link rel="modulepreload" crossorigin href="/assets/mapObjects-Bndl9JS5.js">
     <link rel="stylesheet" crossorigin href="/assets/pointLight-DYwN_Bcv.css">
-    <link rel="stylesheet" crossorigin href="/assets/game-DZue_K1W.css">
+    <link rel="stylesheet" crossorigin href="/assets/game-kjpUHU4J.css">
   </head>
   <body data-map="jaddy" data-body-font="onest">
     <div id="app">
@@ -486,7 +486,10 @@
     <div id="matchLoader" class="match-loader hidden" role="status" aria-live="polite" aria-label="Загрузка матча">
       <div class="load-stage">
         <div id="loadRoster" class="load-roster"></div>
-        <div id="loadCaption" class="load-caption" hidden>Испытание башни</div>
+        <div id="loadCaption" class="load-caption" hidden>
+          <span class="load-caption-title">Испытание башни</span>
+          <span id="loadDifficulty" class="load-caption-mode"></span>
+        </div>
       </div>
       <div class="load-footer">
         <div class="load-track" aria-hidden="true"><i id="loadBar" class="load-bar"></i></div>

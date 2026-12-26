@@ -484,7 +484,10 @@
     <div id="matchLoader" class="match-loader hidden" role="status" aria-live="polite" aria-label="Загрузка матча">
       <div class="load-stage">
         <div id="loadRoster" class="load-roster"></div>
-        <div id="loadCaption" class="load-caption" hidden>Испытание башни</div>
+        <div id="loadCaption" class="load-caption" hidden>
+          <span class="load-caption-title">Испытание башни</span>
+          <span id="loadDifficulty" class="load-caption-mode"></span>
+        </div>
       </div>
       <div class="load-footer">
         <div class="load-track" aria-hidden="true"><i id="loadBar" class="load-bar"></i></div>
